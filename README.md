@@ -118,21 +118,31 @@ npm run dev
    rencontres auprès d'ESPN, relance l'analyse et met à jour le CSV des
    résultats.
 
-L'API est disponible localement sur `http://127.0.0.1:8000`; sa documentation
-interactive est sur `/docs`. L'interface Vite transmet les appels `/api` à
-cette API. Pour afficher l'interface depuis Google AI Studio ou un hébergement
-distant, l'API Python doit aussi être déployée et son origine autorisée dans
-`STRICK_ALLOWED_ORIGINS`; une API locale sur `127.0.0.1` n'est pas accessible
-depuis un navigateur distant.
+En local, l'API est disponible sur `http://127.0.0.1:8000` et sa documentation
+interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
+production, le Worker Cloudflare sert l'interface et relaie `/api` vers le
+conteneur FastAPI sur la même origine.
 
-#### Préparer le backend pour Google Cloud Run
+#### Déploiement complet sur Cloudflare
 
-Le `Dockerfile` et `.dockerignore` à la racine préparent uniquement l'API Python
-pour Cloud Run. Après le déploiement, configurez l'URL de l'API avec
-`VITE_API_BASE_URL` au moment de construire l'interface web, et définissez
-`STRICK_ALLOWED_ORIGINS` avec l'origine exacte de l'interface publiée. Un
-service Cloud Run peut entraîner des frais selon son utilisation; vérifiez le
-projet, la région et les paramètres d'accès avant de le créer.
+Le fichier `wrangler.jsonc` configure un Worker qui sert le frontend construit
+dans `frontend/dist` et route l'API vers le conteneur défini par le `Dockerfile`.
+Le Worker conserve la dernière réponse d'actualisation dans le stockage SQLite
+du Durable Object. Les données CSV locales ne sont pas incluses dans l'image.
+
+Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
+
+1. Dans Cloudflare, ouvrir **Workers & Pages**, choisir **Create application**,
+   puis connecter GitHub et sélectionner `TJ2107/strick-analysis`.
+2. Définir `main` comme branche de production et la racine du dépôt comme
+   répertoire du projet.
+3. Utiliser `npm run build:frontend` comme commande de build et
+   `npx wrangler deploy` comme commande de déploiement.
+4. Enregistrer et lancer le premier déploiement.
+
+Après cette connexion, chaque push sur `main` reconstruit le frontend, construit
+l'image Docker dans Workers Builds et déploie le Worker. Les conteneurs
+nécessitent le plan Workers Paid et peuvent entraîner des frais selon l'usage.
 
 ### Lancement de l'application améliorée
 

@@ -3,6 +3,8 @@
 !.env.example
 .venv/
 venv/
+node_modules/
+.wrangler/
 __pycache__/
 *.py[cod]
 strick_analysis.log

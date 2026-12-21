@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "strick-analysis",
+  "main": "./worker/index.js",
+  "compatibility_date": "2026-12-21",
+  "upload_source_maps": true,
+  "assets": {
+    "directory": "./frontend/dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "single-page-application"
+  },
+  "containers": [
+    {
+      "class_name": "StrickApiContainer",
+      "scheduling_policy": "durable_object",
+      "max_instances": 1,
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile",
+          "build_context": "."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STRICK_API",
+        "class_name": "StrickApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "StrickApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  }
+}

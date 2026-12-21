@@ -8,6 +8,8 @@ logs/
 cache/
 exports/
 results/
+data/
+/Strick_Analysis_V1.0.csv
 frontend/
 tests/
 .env
