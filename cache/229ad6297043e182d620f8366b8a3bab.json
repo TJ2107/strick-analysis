@@ -1,0 +1,19 @@
+{
+  "timestamp": "2026-12-21T16:50:24.417539",
+  "url": "https://www.espn.com/soccer/schedule/_/league/tur.1",
+  "data": [
+    {
+      "home_team": "Trabzonspor",
+      "away_team": "Kocaelispor",
+      "match_date": "2026-12-21",
+      "match_time": "12:00",
+      "league": "Süper Lig",
+      "season": "2025-2026",
+      "venue": "Papara Park, Trabzon, Türkiye",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_trabzonspor",
+      "away_url": "#espn_team_kocaelispor",
+      "source": "espn_süper_lig"
+    }
+  ]
+}

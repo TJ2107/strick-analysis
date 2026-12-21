@@ -1,0 +1,224 @@
+# Strick Analysis V.2.0
+
+Application d'analyse de paris sportifs pour le football utilisant des données de plusieurs sources : ESPN, Ruedesjoueurs et Betmines.
+
+## Structure du Projet
+
+```
+Wind/
+├── main.py                 # Point d'entrée principal
+├── enhanced_main.py        # Point d'entrée amélioré avec nouvelles fonctionnalités
+├── analyze_20_upcoming_matches_criteria.py  # Analyse 20 matchs à venir
+├── analyze_50_best_matches_all_competitions.py  # Analyse 50 meilleurs matchs
+├── requirements.txt        # Dépendances Python
+├── README.md              # Documentation
+├── config/
+│   ├── __init__.py
+│   └── settings.py        # Configuration de l'application
+└── modules/
+    ├── __init__.py
+    ├── scraper.py         # Module de scraping web
+    ├── analyzer.py        # Module d'analyse des matchs
+    ├── email_service.py   # Service d'envoi d'emails
+    ├── notification_service.py  # Service de notifications push
+    ├── team_comparator.py      # Comparaison d'équipes
+    ├── performance_history.py  # Historique des performances
+    ├── export_service.py       # Service d'export avancé
+    ├── advanced_filters.py     # Filtres personnalisés avancés
+    ├── real_time_stats.py      # Statistiques en temps réel
+    └── gui.py             # Interface graphique
+```
+
+## Fonctionnalités
+
+- **Scraping automatique** : Récupération des données de matchs depuis plusieurs sources (ESPN, Ruedesjoueurs, Betmines)
+- **Analyse prédictive** : Calcul de probabilités pour Under 2.5, Over 2.5 et BTTS
+- **Interface graphique** : GUI moderne avec Tkinter
+- **Notifications email** : Envoi automatique des résultats
+- **Planification** : Exécution automatique toutes les 3 minutes
+- **Filtrage** : Affichage des matchs du Jour-J et de la semaine
+
+### Nouvelles Fonctionnalités de la Version 2.0
+
+1. **Système de notification push** : Alertes en temps réel pour les matchs intéressants
+2. **Analyse comparative des équipes** : Comparaison détaillée entre deux équipes
+3. **Historique des performances** : Suivi des performances des équipes au fil du temps
+4. **Export avancé** : Export des données dans différents formats (PDF, Excel, CSV, JSON)
+5. **Filtres personnalisés** : Filtres avancés par ligues, dates, équipes, etc.
+6. **Statistiques en temps réel** : Mise à jour des statistiques pendant les matchs en direct
+
+## Installation
+
+1. Installer les dépendances :
+```bash
+pip install -r requirements.txt
+```
+
+2. Pour les fonctionnalités PDF, installer reportlab :
+```bash
+pip install reportlab
+```
+
+3. Configurer ChromeDriver :
+   - Télécharger ChromeDriver depuis https://chromedriver.chromium.org/
+   - Mettre à jour le chemin dans `config/settings.py`
+
+4. Configurer l'email :
+   - Modifier les paramètres email dans `config/settings.py`
+   - Utiliser un mot de passe d'application pour Gmail
+
+## Configuration
+
+Modifier les paramètres dans `config/settings.py` :
+
+- `SELENIUM_CONFIG` : Configuration du navigateur
+- `EMAIL_CONFIG` : Paramètres d'envoi d'emails
+- `GUI_CONFIG` : Configuration de l'interface
+- `ANALYSIS_CONFIG` : Paramètres d'analyse
+
+## Utilisation
+
+### Lancement de l'application
+```bash
+python main.py
+```
+
+### Lancement de l'application améliorée
+```bash
+python enhanced_main.py
+```
+
+### Scripts d'analyse
+
+1. **Analyse 20 matchs à venir** :
+```bash
+python analyze_20_upcoming_matches_criteria.py
+```
+
+2. **Analyse 50 meilleurs matchs toute compétition confondue** :
+```bash
+python analyze_50_best_matches_all_competitions.py
+```
+
+Ou utiliser les fichiers batch :
+- `analyze_20_matches.bat` pour l'analyse de 20 matchs
+- `analyze_50_matches.bat` pour l'analyse de 50 matchs
+
+### Fonctions principales
+
+1. **Analyse manuelle** : Cliquer sur "Générer Analyse"
+2. **Analyse automatique** : Programmée quotidiennement à 10h00
+3. **Visualisation** : Résultats affichés dans le tableau avec code couleur
+4. **Export** : Sauvegarde automatique en CSV
+
+### Nouvelles fonctions de la version 2.0
+
+1. **Comparaison d'équipes** : Bouton "COMPARE" pour comparer deux équipes
+2. **Historique de performance** : Bouton "PERFORMANCE" pour voir l'historique d'une équipe
+3. **Export avancé** : Bouton "EXPORT" pour exporter dans différents formats
+4. **Notifications** : Bouton "NOTIFICATIONS" pour voir les alertes en temps réel
+
+### Code couleur des résultats
+
+- 🟢 **Vert** : Confiance > 8 (Recommandé)
+- 🟡 **Orange** : Confiance 5-8 (Modéré)
+- 🔴 **Rouge** : Confiance < 5 (Risqué)
+
+## Modules
+
+### scraper.py
+Gère le scraping des données depuis plusieurs sources :
+- Récupération des matchs du jour depuis ESPN
+- Extraction des statistiques d'équipes
+- Données head-to-head
+- Intégration de Ruedesjoueurs et Betmines comme sources supplémentaires
+
+### analyzer.py
+Analyse les matchs et génère des prédictions :
+- Calcul des probabilités Under 2.5, Over 2.5 et BTTS
+- Score de confiance basé sur les statistiques
+- Recommandations de paris
+
+### email_service.py
+Service d'envoi d'emails :
+- Résumé quotidien des analyses
+- Pièce jointe CSV
+- Gestion des erreurs et retry
+
+### notification_service.py
+Service de notifications push :
+- Alertes en temps réel pour les matchs intéressants
+- Sauvegarde des notifications dans un fichier JSON
+- Priorité des notifications (haute, moyenne, basse)
+
+### team_comparator.py
+Comparaison détaillée des équipes :
+- Analyse comparative des statistiques
+- Prédiction de résultat entre deux équipes
+- Export des comparaisons en PDF
+
+### performance_history.py
+Historique des performances des équipes :
+- Suivi des résultats au fil du temps
+- Calcul des métriques de performance
+- Export des historiques en PDF
+
+### export_service.py
+Export avancé des données :
+- Export en Excel, CSV, JSON, PDF
+- Rapports formatés avec ReportLab
+- Historique des exports
+
+### advanced_filters.py
+Filtres personnalisés avancés :
+- Filtres par date, ligue, équipe, probabilités
+- Requêtes personnalisées
+- Préréglages de filtres
+
+### real_time_stats.py
+Statistiques en temps réel :
+- Suivi des matchs en direct
+- Mise à jour automatique des statistiques
+- Alertes en temps réel
+
+### gui.py
+Interface graphique utilisateur :
+- Affichage des résultats
+- Contrôles d'analyse
+- Visualisation avec code couleur
+- Nouveaux boutons pour les fonctionnalités avancées
+
+### Fournisseurs de Données Actifs
+
+Cette version utilise plusieurs fournisseurs de données pour améliorer la couverture des matchs :
+
+1. **ESPN** (https://www.espn.com/soccer/schedule) - Données principales de matchs internationaux
+2. **Ruedesjoueurs** (https://www.ruedesjoueurs.com/match-en-direct/foot.html) - Informations sur les matchs en direct
+3. **Betmines** (https://betmines.com/fr) - Données de matchs et analyses de paris
+
+Les fournisseurs sont utilisés dans l'ordre de priorité suivant : ESPN (primaire), Ruedesjoueurs, Betmines (secondaires), avec génération de données comme solution de repli.
+
+## Sécurité
+
+- Ne jamais commiter les mots de passe dans le code
+- Utiliser des variables d'environnement pour les données sensibles
+- Configurer un mot de passe d'application pour Gmail
+
+## Logs
+
+Les logs sont sauvegardés dans `strick_analysis.log` avec :
+- Informations d'exécution
+- Erreurs de scraping
+- Statut des envois d'emails
+
+## Dépannage
+
+### Erreurs communes
+
+1. **ChromeDriver introuvable** : Vérifier le chemin dans la configuration
+2. **Erreur d'authentification email** : Utiliser un mot de passe d'application
+3. **Sélecteurs CSS invalides** : WhoScored peut changer sa structure
+
+### Support
+
+Pour toute question ou problème, consulter les logs dans `strick_analysis.log`.

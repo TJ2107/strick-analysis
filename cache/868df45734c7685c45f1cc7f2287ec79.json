@@ -1,0 +1,58 @@
+{
+  "timestamp": "2026-12-21T16:50:25.871214",
+  "url": "https://www.espn.com/soccer/schedule/_/league/ned.1",
+  "data": [
+    {
+      "home_team": "NEC Nijmegen",
+      "away_team": "ADO Den Haag",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Eredivisie",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_nec_nijmegen",
+      "away_url": "#espn_team_ado_den_haag",
+      "source": "espn_eredivisie"
+    },
+    {
+      "home_team": "Feyenoord Rotterdam",
+      "away_team": "FC Twente",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Eredivisie",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_feyenoord_rotterdam",
+      "away_url": "#espn_team_fc_twente",
+      "source": "espn_eredivisie"
+    },
+    {
+      "home_team": "SC Cambuur",
+      "away_team": "FC Groningen",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Eredivisie",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_sc_cambuur",
+      "away_url": "#espn_team_fc_groningen",
+      "source": "espn_eredivisie"
+    },
+    {
+      "home_team": "Go Ahead Eagles",
+      "away_team": "Ajax Amsterdam",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Eredivisie",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_go_ahead_eagles",
+      "away_url": "#espn_team_ajax_amsterdam",
+      "source": "espn_eredivisie"
+    }
+  ]
+}

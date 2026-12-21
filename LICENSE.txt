@@ -1,0 +1,22 @@
+LICENSE AGREEMENT
+
+Strick Analysis - Football Betting Analysis Application
+Copyright (c) 2025 Strick Analysis Team
+
+This software is provided for educational and demonstration purposes only.
+The authors are not responsible for any financial losses incurred through
+the use of this software.
+
+USAGE RESTRICTIONS:
+1. This software is for personal use only
+2. Do not use for commercial purposes without explicit permission
+3. Do not redistribute without permission
+4. Use at your own risk
+
+DISCLAIMER:
+This software is provided "as is" without warranty of any kind.
+The authors make no warranties, express or implied, that the software
+will meet your requirements or that the operation of the software will
+be uninterrupted or error-free.
+
+By using this software, you agree to these terms.

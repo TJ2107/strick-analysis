@@ -1,0 +1,97 @@
+{
+  "timestamp": "2026-12-21T16:50:45.292757",
+  "url": "https://www.espn.com/soccer/schedule/_/league/nor.1",
+  "data": [
+    {
+      "home_team": "Bodo/Glimt",
+      "away_team": "Sarpsborg FK",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_bodo/glimt",
+      "away_url": "#espn_team_sarpsborg_fk",
+      "source": "espn_norwegian_eliteserien"
+    },
+    {
+      "home_team": "Fredrikstad",
+      "away_team": "Molde",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_fredrikstad",
+      "away_url": "#espn_team_molde",
+      "source": "espn_norwegian_eliteserien"
+    },
+    {
+      "home_team": "IK Start",
+      "away_team": "Kristiansund BK",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_ik_start",
+      "away_url": "#espn_team_kristiansund_bk",
+      "source": "espn_norwegian_eliteserien"
+    },
+    {
+      "home_team": "Lillestrom",
+      "away_team": "Tromso",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_lillestrom",
+      "away_url": "#espn_team_tromso",
+      "source": "espn_norwegian_eliteserien"
+    },
+    {
+      "home_team": "Rosenborg",
+      "away_team": "KFUM Oslo",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_rosenborg",
+      "away_url": "#espn_team_kfum_oslo",
+      "source": "espn_norwegian_eliteserien"
+    },
+    {
+      "home_team": "SK Brann",
+      "away_team": "Aalesund",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_sk_brann",
+      "away_url": "#espn_team_aalesund",
+      "source": "espn_norwegian_eliteserien"
+    },
+    {
+      "home_team": "iking FK 3",
+      "away_team": "0Hamarkameratene",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Norwegian Eliteserien",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_iking_fk_3",
+      "away_url": "#espn_team_0hamarkameratene",
+      "source": "espn_norwegian_eliteserien"
+    }
+  ]
+}

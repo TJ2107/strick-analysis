@@ -1,0 +1,45 @@
+{
+  "timestamp": "2026-12-21T16:50:22.145220",
+  "url": "https://www.espn.com/soccer/schedule/_/league/fra.1",
+  "data": [
+    {
+      "home_team": "Lorient",
+      "away_team": "Lille",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Ligue 1",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_lorient",
+      "away_url": "#espn_team_lille",
+      "source": "espn_ligue_1"
+    },
+    {
+      "home_team": "Stade Rennais",
+      "away_team": "AS Monaco",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Ligue 1",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_stade_rennais",
+      "away_url": "#espn_team_as_monaco",
+      "source": "espn_ligue_1"
+    },
+    {
+      "home_team": "Lyon",
+      "away_team": "Marseille",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Ligue 1",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_lyon",
+      "away_url": "#espn_team_marseille",
+      "source": "espn_ligue_1"
+    }
+  ]
+}

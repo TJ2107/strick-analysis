@@ -1,0 +1,20 @@
+{
+  "notifications": [
+    {
+      "id": "test1",
+      "timestamp": "2025-09-22T16:30:00",
+      "type": "test",
+      "match": {
+        "home_team": "Test",
+        "away_team": "Test2",
+        "league": "Test League",
+        "match_date": "2025-09-25",
+        "match_time": "21:00"
+      },
+      "reason": "Test notification",
+      "read": false,
+      "priority": "medium"
+    }
+  ],
+  "last_cleaned": "2025-09-22T16:28:43.699738"
+}
