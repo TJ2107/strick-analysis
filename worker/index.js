@@ -1,87 +1,187 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  analyzeFixture,
+  filterUpcomingMatches,
+  uniqueMatches,
+} from "./football.js";
 
-const API_PORT = 8080;
-const API_HEALTH_URL = "http://container/api/health";
-const MATCHES_STORAGE_KEY = "matches-response";
-const CONTAINER_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
+const CACHE_KEY = "matches-response";
+const LOCK_KEY = "refresh-lock";
+const REFRESH_LOCK_TTL_MS = 120_000;
 
-export class StrickApiContainer extends DurableObject {
+export class StrickApiCache extends DurableObject {
   async fetch(request) {
-    const requestUrl = new URL(request.url);
+    const { pathname } = new URL(request.url);
 
-    if (request.method === "GET" && requestUrl.pathname === "/api/matches") {
-      const cachedResponse = await this.ctx.storage.get(MATCHES_STORAGE_KEY);
-      if (cachedResponse !== undefined) {
-        return Response.json(cachedResponse);
-      }
-    }
-
-    const container = this.ctx.container;
-    if (!container) {
-      throw new Error("The Strick Analysis container is not configured.");
-    }
-
-    if (!container.running) {
-      container.start({
-        image: container.images.base,
-        instance: "basic",
-        enableInternet: true,
+    if (request.method === "GET" && pathname === "/cache") {
+      const cachedResponse = await this.ctx.storage.get(CACHE_KEY);
+      return Response.json(cachedResponse ?? {
+        matches: [],
+        count: 0,
+        last_updated: null,
       });
     }
-    await container.setInactivityTimeout(CONTAINER_INACTIVITY_TIMEOUT_MS);
 
-    const port = container.getTcpPort(API_PORT);
-    await this.waitForApi(port);
-
-    requestUrl.protocol = "http:";
-    requestUrl.host = "container";
-    const forwardedRequest = new Request(requestUrl, request);
-    forwardedRequest.headers.delete("host");
-
-    const response = await port.fetch(forwardedRequest);
-    if (
-      response.ok &&
-      request.method === "POST" &&
-      requestUrl.pathname === "/api/matches/refresh"
-    ) {
-      const matchesResponse = await response.clone().json();
-      await this.ctx.storage.put(MATCHES_STORAGE_KEY, matchesResponse);
-    }
-
-    return response;
-  }
-
-  async waitForApi(port) {
-    let lastError;
-
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      try {
-        const response = await port.fetch(API_HEALTH_URL, {
-          signal: AbortSignal.timeout(1000),
-        });
-        await response.body?.cancel();
-        if (response.ok) {
-          return;
+    if (request.method === "POST" && pathname === "/lock") {
+      const acquired = await this.ctx.storage.transaction(async (transaction) => {
+        const lockedAt = await transaction.get(LOCK_KEY);
+        if (lockedAt && Date.now() - lockedAt < REFRESH_LOCK_TTL_MS) {
+          return false;
         }
-        lastError = new Error(`API health check returned ${response.status}.`);
-      } catch (error) {
-        lastError = error;
-      }
-
-      await scheduler.wait(200);
+        await transaction.put(LOCK_KEY, Date.now());
+        return true;
+      });
+      return Response.json({ acquired });
     }
 
-    throw new Error("The Strick Analysis API container did not become ready.", {
-      cause: lastError,
-    });
+    if (request.method === "POST" && pathname === "/unlock") {
+      await this.ctx.storage.delete(LOCK_KEY);
+      return new Response(null, { status: 204 });
+    }
+
+    if (request.method === "POST" && pathname === "/cache") {
+      const response = await request.json();
+      await this.ctx.storage.put(CACHE_KEY, response);
+      return new Response(null, { status: 204 });
+    }
+
+    return Response.json({ detail: "Route inconnue." }, { status: 404 });
   }
+}
+
+async function cacheRequest(env, pathname, body) {
+  const stub = env.STRICK_CACHE.getByName("matches");
+  return stub.fetch(new Request(`https://cache.internal${pathname}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }));
+}
+
+async function refreshMatches(env) {
+  const services = [
+    env.SCHEDULE_1,
+    env.SCHEDULE_2,
+    env.SCHEDULE_3,
+    env.SCHEDULE_4,
+    env.SCHEDULE_5,
+    env.SCHEDULE_6,
+  ];
+  const matches = [];
+  let successfulGroups = 0;
+
+  // Six service calls stay within the Free plan's outgoing-connection limit.
+  for (let offset = 0; offset < services.length; offset += 6) {
+    const groupResponses = await Promise.all(
+      services.slice(offset, offset + 6).map(async (service) => {
+        try {
+          const response = await service.fetch("https://schedule.internal/fixtures");
+          if (!response.ok) {
+            const detail = await response.text();
+            console.error(`Schedule worker failed (${response.status}): ${detail}`);
+            return null;
+          }
+          return await response.json();
+        } catch (error) {
+          console.error("Could not call a schedule worker:", error);
+          return null;
+        }
+      }),
+    );
+
+    for (const result of groupResponses) {
+      if (result) {
+        successfulGroups += 1;
+        matches.push(...result.matches);
+      }
+    }
+  }
+
+  if (successfulGroups === 0) {
+    throw new Error("Tous les services de calendrier ESPN sont indisponibles.");
+  }
+
+  const upcomingMatches = filterUpcomingMatches(uniqueMatches(matches));
+  if (!upcomingMatches.length) {
+    return null;
+  }
+
+  const analyzedMatches = upcomingMatches
+    .slice(0, 100)
+    .map(analyzeFixture);
+
+  return {
+    matches: analyzedMatches,
+    count: analyzedMatches.length,
+    last_updated: new Date().toISOString(),
+  };
 }
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+
+    if (pathname === "/api/health" && request.method === "GET") {
+      return Response.json({ status: "ok" });
+    }
+
+    if (pathname === "/api/matches" && request.method === "GET") {
+      const response = await cacheRequest(env, "/cache");
+      const cached = await response.json();
+      const matches = filterUpcomingMatches(cached.matches);
+      return Response.json({
+        ...cached,
+        matches,
+        count: matches.length,
+      });
+    }
+
+    if (pathname === "/api/matches/refresh" && request.method === "POST") {
+      const lockResponse = await cacheRequest(env, "/lock", {});
+      const { acquired } = await lockResponse.json();
+      if (!acquired) {
+        return Response.json(
+          { detail: "Une actualisation des matchs est déjà en cours." },
+          { status: 409 },
+        );
+      }
+
+      try {
+        const result = await refreshMatches(env);
+        if (!result) {
+          return Response.json(
+            { detail: "Aucun match à venir n’a été trouvé. Réessayez plus tard." },
+            { status: 503 },
+          );
+        }
+
+        const cacheResponse = await cacheRequest(env, "/cache", result);
+        if (!cacheResponse.ok) {
+          throw new Error("Impossible d’enregistrer les résultats actualisés.");
+        }
+        return Response.json(result);
+      } catch (error) {
+        console.error("Match refresh failed:", error);
+        return Response.json(
+          {
+            detail: "Impossible de récupérer ou d’analyser les matchs. Vérifiez la connexion puis réessayez.",
+          },
+          { status: 502 },
+        );
+      } finally {
+        try {
+          const unlockResponse = await cacheRequest(env, "/unlock", {});
+          if (!unlockResponse.ok) {
+            console.error("Could not release the match refresh lock.");
+          }
+        } catch (error) {
+          console.error("Could not release the match refresh lock:", error);
+        }
+      }
+    }
+
     if (pathname === "/api" || pathname.startsWith("/api/")) {
-      return env.STRICK_API.getByName("strick-api").fetch(request);
+      return Response.json({ detail: "Route inconnue." }, { status: 404 });
     }
 
     return env.ASSETS.fetch(request);

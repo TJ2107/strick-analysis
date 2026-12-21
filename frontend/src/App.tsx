@@ -86,7 +86,7 @@ function App() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'Impossible de contacter le serveur Python.',
+          : 'Impossible de contacter l’API.',
       )
     } finally {
       setLoading(false)
@@ -108,7 +108,7 @@ function App() {
           setError(
             requestError instanceof Error
               ? requestError.message
-              : 'Impossible de contacter le serveur Python.',
+              : 'Impossible de contacter l’API.',
           )
         }
       })
@@ -170,7 +170,7 @@ function App() {
         <div className="sidebar-spacer" />
         <div className="sidebar-note">
           <span className="note-icon">i</span>
-          <p>Les probabilités sont des estimations statistiques, pas des garanties de résultat.</p>
+          <p>Estimations de forme non garanties; ce n’est pas un modèle entraîné.</p>
         </div>
         <div className="sidebar-footer">
           <span className="footer-dot" />
@@ -209,8 +209,8 @@ function App() {
               <div className="eyebrow"><span /> CENTRE D’ANALYSE FOOTBALL</div>
               <h1>Le jeu, éclairé<br /><em>par les données.</em></h1>
               <p>
-                Retrouvez les prochaines rencontres et consultez les indicateurs
-                statistiques générés pour chaque affiche.
+                Retrouvez les calendriers ESPN et des estimations simplifiées
+                calculées à partir de la forme récente des équipes.
               </p>
               <a className="hero-link" href="#matches">
                 Explorer les rencontres <span>↓</span>
@@ -309,7 +309,7 @@ function App() {
                 <span className="alert-icon">!</span>
                 <div>
                   <strong>Connexion au serveur impossible</strong>
-                  <p>{error} Démarrez l’API Python puis réessayez.</p>
+                  <p>{error} Vérifiez votre connexion puis réessayez.</p>
                 </div>
                 <button type="button" onClick={() => void loadMatches()}>Réessayer</button>
               </div>

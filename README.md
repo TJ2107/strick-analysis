@@ -120,15 +120,17 @@ npm run dev
 
 En local, l'API est disponible sur `http://127.0.0.1:8000` et sa documentation
 interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
-production, le Worker Cloudflare sert l'interface et relaie `/api` vers le
-conteneur FastAPI sur la même origine.
+production, le Worker Cloudflare sert l'interface et expose les routes `/api`
+sur la même origine, sans serveur Python séparé.
 
 #### Déploiement complet sur Cloudflare
 
-Le fichier `wrangler.jsonc` configure un Worker qui sert le frontend construit
-dans `frontend/dist` et route l'API vers le conteneur défini par le `Dockerfile`.
-Le Worker conserve la dernière réponse d'actualisation dans le stockage SQLite
-du Durable Object. Les données CSV locales ne sont pas incluses dans l'image.
+Le fichier `wrangler.jsonc` configure le Worker qui sert le frontend construit
+dans `frontend/dist`, l'API et le cache persistant SQLite du Durable Object.
+Six Workers internes récupèrent les calendriers ESPN par groupes de ligues; cela
+permet de rester sous la limite Free de 50 sous-requêtes par requête. Ils
+interrogent 32 ligues sur les huit prochains jours et ne sont pas exposés sur
+`workers.dev`.
 
 Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
 
@@ -136,16 +138,21 @@ Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
    puis connecter GitHub et sélectionner `TJ2107/strick-analysis`.
 2. Définir `main` comme branche de production et la racine du dépôt comme
    répertoire du projet.
-3. Utiliser `npm ci && npm run build:frontend` comme commande de build et
-   `npx wrangler deploy` comme commande de déploiement.
-4. Ajouter la variable de build `SKIP_DEPENDENCY_INSTALL=1` pour éviter
-   d'installer les dépendances Python sur le runner; elles sont installées dans
-   l'image par le `Dockerfile`.
-5. Enregistrer et lancer le déploiement.
+3. Utiliser `npm ci` comme commande de build et `npm run deploy:cloudflare`
+   comme commande de déploiement.
+4. Supprimer la variable `SKIP_DEPENDENCY_INSTALL` si elle avait été ajoutée
+   pour l'ancien conteneur Python.
+5. Enregistrer et lancer le déploiement. Le script construit le frontend,
+   déploie les six Workers internes puis le Worker principal.
 
-Après cette connexion, chaque push sur `main` reconstruit le frontend, construit
-l'image Docker dans Workers Builds et déploie le Worker. Les conteneurs
-nécessitent le plan Workers Paid et peuvent entraîner des frais selon l'usage.
+Après cette connexion, chaque push sur `main` déploie les Workers et le
+frontend sans conteneur ni forfait Workers Paid. Le Durable Object utilise le
+stockage SQLite disponible sur Free.
+
+L'analyse du Worker Cloudflare est volontairement plus légère que l'analyse
+Python locale : elle estime les probabilités à partir de la forme récente
+publiée par ESPN, sans pandas, scikit-learn ni XGBoost. Ces estimations ne sont
+pas un modèle entraîné et ne garantissent pas les résultats.
 
 ### Lancement de l'application améliorée
 

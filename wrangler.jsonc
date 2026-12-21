@@ -10,28 +10,24 @@
     "run_worker_first": ["/api/*"],
     "not_found_handling": "single-page-application"
   },
-  "containers": [
-    {
-      "class_name": "StrickApiContainer",
-      "scheduling_policy": "durable_object",
-      "images": {
-        "base": {
-          "dockerfile": "./Dockerfile",
-          "build_context": "."
-        }
-      }
-    }
+  "services": [
+    { "binding": "SCHEDULE_1", "service": "strick-analysis-schedule-1" },
+    { "binding": "SCHEDULE_2", "service": "strick-analysis-schedule-2" },
+    { "binding": "SCHEDULE_3", "service": "strick-analysis-schedule-3" },
+    { "binding": "SCHEDULE_4", "service": "strick-analysis-schedule-4" },
+    { "binding": "SCHEDULE_5", "service": "strick-analysis-schedule-5" },
+    { "binding": "SCHEDULE_6", "service": "strick-analysis-schedule-6" }
   ],
   "durable_objects": {
     "bindings": [
       {
-        "name": "STRICK_API",
-        "class_name": "StrickApiContainer"
+        "name": "STRICK_CACHE",
+        "class_name": "StrickApiCache"
       }
     ]
   },
   "exports": {
-    "StrickApiContainer": {
+    "StrickApiCache": {
       "type": "durable-object",
       "storage": "sqlite"
     }

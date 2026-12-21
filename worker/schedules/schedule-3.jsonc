@@ -1,0 +1,10 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "strick-analysis-schedule-3",
+  "main": "../schedule-service.js",
+  "compatibility_date": "2026-12-21",
+  "workers_dev": false,
+  "vars": {
+    "LEAGUE_IDS": "tur.1,bel.1,gre.1,ned.1,sui.1"
+  }
+}
