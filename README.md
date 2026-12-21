@@ -142,6 +142,14 @@ Le tableau de bord propose aussi les filtres par date (aujourd’hui, demain,
 week-end et semaine) et par confédération. Les dates et horaires affichés
 correspondent au fuseau horaire local du navigateur.
 
+#### Installation et utilisation hors ligne
+
+En production, le tableau de bord est installable comme application (PWA) sur
+les navigateurs compatibles. Utiliser **Installer** dans l’application ou, sur
+iOS, **Partager → Sur l’écran d’accueil** dans Safari. Après une première
+visite en ligne, l’interface et le dernier calendrier chargé restent accessibles
+hors ligne; l’actualisation des matchs nécessite une connexion.
+
 Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
 
 1. Dans Cloudflare, ouvrir **Workers & Pages**, choisir **Create application**,

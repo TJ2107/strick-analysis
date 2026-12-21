@@ -8,3 +8,11 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch((registrationError: unknown) => {
+      console.error('Impossible d’activer le mode hors ligne.', registrationError)
+    })
+  }, { once: true })
+}

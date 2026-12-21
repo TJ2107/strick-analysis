@@ -26,6 +26,11 @@ interface MatchResponse {
   last_updated: string | null
 }
 
+interface InstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 
 const PERIOD_OPTIONS: { value: MatchPeriod; label: string }[] = [
@@ -106,6 +111,8 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine)
+  const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
 
   async function loadMatches(refresh = false) {
     if (refresh) setRefreshing(true)
@@ -127,6 +134,39 @@ function App() {
       setRefreshing(false)
     }
   }
+
+  function installApp() {
+    if (!installPrompt) return
+
+    void installPrompt.prompt()
+      .then(() => installPrompt.userChoice)
+      .then(() => setInstallPrompt(null))
+      .catch((installError: unknown) => {
+        console.error('Impossible d’installer Strick Analysis.', installError)
+      })
+  }
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true)
+    const handleOffline = () => setIsOnline(false)
+    const handleInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setInstallPrompt(event as InstallPromptEvent)
+    }
+    const handleInstalled = () => setInstallPrompt(null)
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    window.addEventListener('beforeinstallprompt', handleInstallPrompt)
+    window.addEventListener('appinstalled', handleInstalled)
+
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
+      window.removeEventListener('appinstalled', handleInstalled)
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -243,10 +283,16 @@ function App() {
             <strong>Vue d’ensemble</strong>
           </div>
           <div className="topbar-actions">
-            <span className={`connection ${error ? 'offline' : ''}`}>
+            <span className={`connection ${error || !isOnline ? 'offline' : ''}`}>
               <span className="connection-dot" />
-              {error ? 'API indisponible' : 'API connectée'}
+              {error ? 'API indisponible' : isOnline ? 'API connectée' : 'Hors ligne'}
             </span>
+            {installPrompt && (
+              <button className="install-button" type="button" onClick={installApp}>
+                <span className="install-icon" aria-hidden="true">↓</span>
+                <span>Installer</span>
+              </button>
+            )}
             <button
               className="refresh-button"
               type="button"
