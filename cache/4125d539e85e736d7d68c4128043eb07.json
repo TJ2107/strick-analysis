@@ -1,5 +1,19 @@
 {
-  "timestamp": "2026-12-21T16:50:24.602143",
+  "timestamp": "2026-12-21T17:54:59.003049",
   "url": "https://www.espn.com/soccer/schedule/_/league/gre.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Olympiacos",
+      "away_team": "AEK Athens",
+      "match_date": "2026-12-21",
+      "match_time": "01:00",
+      "league": "Super League Greece",
+      "season": "2025-2026",
+      "venue": "Georgios Karaiskakis Stadium, Piraeus, Greece",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_olympiacos",
+      "away_url": "#espn_team_aek_athens",
+      "source": "espn_super_league_greece"
+    }
+  ]
 }

@@ -1,49 +1,34 @@
-home_team,away_team,match_date,match_time,season,prob_under_2_5,prob_over_2_5,prob_btts,confidence,bet,league,match_day,time_factor,analysis_status,criteria_score,under_2_5_eligible,over_2_5_eligible,btts_eligible,time_status
-Newcastle United,Manchester City,2026-12-26,20:00,2025-2026,0.15,0.85,0.53,5.9,"+ DE 2,5 BUTS",Premier League,Monday 21 December 2026,Soirée - Ambiance électrique,CRITERIA_ANALYZED,59.8,False,True,False,WEEKLY_MATCH
-FC Famalicao,FC Porto,2026-12-21,20:45,2025-2026,0.15,0.85,0.61,5.7,"+ DE 2,5 BUTS",Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,CRITERIA_ANALYZED,82.0,False,True,True,WEEKLY_MATCH
-Young Boys,FC Thun,2026-12-21,TBD,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",Swiss Super League,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,81.9,False,True,True,WEEKLY_MATCH
-Olympiacos,AEK Athens,2026-12-23,18:00,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",Super League Greece,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,81.9,False,True,True,WEEKLY_MATCH
-Crystal Palace,Arsenal,2026-12-27,19:00,2025-2026,0.15,0.85,0.53,5.6,"+ DE 2,5 BUTS",Premier League,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,59.5,False,True,False,WEEKLY_MATCH
-Lillestrom,Tromso,2026-12-21,TBD,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",Norwegian Eliteserien,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,81.9,False,True,True,WEEKLY_MATCH
-Sporting CP,Estoril,2026-12-22,20:45,2025-2026,0.15,0.85,0.61,5.5,"+ DE 2,5 BUTS",Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,CRITERIA_ANALYZED,81.8,False,True,True,WEEKLY_MATCH
-FC Sion,Lausanne Sports,2026-12-21,TBD,2025-2026,0.15,0.85,0.61,5.5,"+ DE 2,5 BUTS",Swiss Super League,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,81.8,False,True,True,WEEKLY_MATCH
-Aberdeen,Celtic,2026-12-21,TBD,2025-2026,0.15,0.85,0.51,5.4,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,58.699999999999996,False,True,False,WEEKLY_MATCH
-Stoke City,Wrexham,2026-12-26,15:00,2025-2026,0.15,0.85,0.61,5.4,"+ DE 2,5 BUTS",USL Championship,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,81.69999999999999,False,True,True,WEEKLY_MATCH
-Ipswich Town,Brentford,2026-12-26,15:00,2025-2026,0.15,0.85,0.43,5.4,"+ DE 2,5 BUTS",Premier League,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,56.3,False,True,False,WEEKLY_MATCH
-Kilmarnock,Rangers,2026-12-26,17:45,2025-2026,0.15,0.85,0.61,5.3,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,81.6,False,True,True,WEEKLY_MATCH
-Dundee,St Mirren,2026-12-26,15:00,2025-2026,0.15,0.85,0.53,5.3,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,59.199999999999996,False,True,False,WEEKLY_MATCH
-Feyenoord Rotterdam,FC Twente,2026-12-21,TBD,2025-2026,0.15,0.85,0.53,5.3,"+ DE 2,5 BUTS",Dutch Vrouwen Eredivisie,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,59.199999999999996,False,True,False,WEEKLY_MATCH
-Celtic,Motherwell,2026-12-26,15:00,2025-2026,0.15,0.85,0.56,5.3,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,60.099999999999994,False,True,False,WEEKLY_MATCH
-iking FK 3,0Hamarkameratene,2026-12-21,TBD,2025-2026,0.15,0.85,0.53,5.2,"+ DE 2,5 BUTS",Norwegian Eliteserien,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,59.1,False,True,False,WEEKLY_MATCH
-Heart of Midlothian,Hibernian,2026-12-27,12:00,2025-2026,0.15,0.85,0.51,5.2,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Matinée - Match calme,CRITERIA_ANALYZED,58.5,False,True,False,WEEKLY_MATCH
-Lyon,Marseille,2026-12-21,TBD,2025-2026,0.15,0.85,0.38,5.1,"+ DE 2,5 BUTS",Ligue 1,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,54.5,False,True,False,WEEKLY_MATCH
-St Johnstone,Aberdeen,2026-12-26,15:00,2025-2026,0.15,0.85,0.43,5.0,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,55.9,False,True,False,WEEKLY_MATCH
-FC Porto,C.D. Nacional,2026-12-28,20:45,2025-2026,0.15,0.85,0.43,5.0,"+ DE 2,5 BUTS",Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,CRITERIA_ANALYZED,55.9,False,True,False,WEEKLY_MATCH
-Club Brugge,Royal Charleroi SC,2026-12-26,12:30,2025-2026,0.15,0.85,0.43,4.8,"+ DE 2,5 BUTS",Jupiler Pro League,Monday 21 December 2026,Matinée - Match calme,CRITERIA_ANALYZED,55.699999999999996,False,True,False,WEEKLY_MATCH
-IK Start,Kristiansund BK,2026-12-21,TBD,2025-2026,0.15,0.85,0.43,4.8,"+ DE 2,5 BUTS",Norwegian Eliteserien,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,55.699999999999996,False,True,False,WEEKLY_MATCH
-Tottenham Hotspur,AFC Bournemouth,2026-12-26,15:00,2025-2026,0.5,0.15,0.43,4.4,No Bet,Premier League,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,36.8,False,False,False,WEEKLY_MATCH
-Manchester United,Nottingham Forest,2026-12-27,16:30,2025-2026,0.3,0.15,0.43,3.7,No Bet,Premier League,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,30.099999999999998,False,False,False,WEEKLY_MATCH
-West Ham United,Norwich City,2026-12-26,15:00,2025-2026,0.3,0.2,0.43,3.6,No Bet,USL Championship,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,31.5,False,False,False,WEEKLY_MATCH
-Charlton Athletic,Southampton,2026-12-26,15:00,2025-2026,0.3,0.15,0.51,3.6,No Bet,USL Championship,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,32.4,False,False,False,WEEKLY_MATCH
-Bodo/Glimt,Sarpsborg FK,2026-12-21,TBD,2025-2026,0.3,0.15,0.43,3.5,No Bet,Norwegian Eliteserien,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,29.9,False,False,False,WEEKLY_MATCH
-Lincoln City,West Bromwich Albion,2026-12-26,15:00,2025-2026,0.3,0.15,0.43,3.5,No Bet,USL Championship,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,29.9,False,False,False,WEEKLY_MATCH
-Cardiff City,Millwall,2026-12-26,15:00,2025-2026,0.15,0.15,0.61,3.4,BTTS,USL Championship,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,38.7,False,False,True,WEEKLY_MATCH
-Santa Clara,Estrela,2026-12-27,15:30,2025-2026,0.15,0.15,0.61,3.4,BTTS,Primeira Liga,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,38.7,False,False,True,WEEKLY_MATCH
-Racing Genk,Lommel SK,2026-12-27,15:00,2025-2026,0.3,0.2,0.43,3.4,No Bet,Jupiler Pro League,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,31.299999999999997,False,False,False,WEEKLY_MATCH
-Orlando Pirates,Polokwane City FC,2026-12-22,17:30,2025-2026,0.15,0.2,0.53,3.4,No Bet,South African Premier Division,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,29.799999999999997,False,False,False,WEEKLY_MATCH
-SC Cambuur,FC Groningen,2026-12-21,TBD,2025-2026,0.15,0.15,0.51,3.3,No Bet,Dutch Vrouwen Eredivisie,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,27.6,False,False,False,WEEKLY_MATCH
-Maritimo,Braga,2026-12-28,18:00,2025-2026,0.15,0.15,0.53,3.3,No Bet,Primeira Liga,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,28.2,False,False,False,WEEKLY_MATCH
-Athletic Club,Real Betis,2026-12-21,20:00,2025-2026,0.15,0.2,0.43,3.3,No Bet,La Liga,Monday 21 December 2026,Soirée - Ambiance électrique,CRITERIA_ANALYZED,26.7,False,False,False,WEEKLY_MATCH
-Durban City,Chippa United,2026-12-23,17:30,2025-2026,0.3,0.15,0.43,3.2,No Bet,South African Premier Division,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,29.599999999999998,False,False,False,WEEKLY_MATCH
-SK Brann,Aalesund,2026-12-21,TBD,2025-2026,0.15,0.2,0.53,3.2,No Bet,Norwegian Eliteserien,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,29.599999999999998,False,False,False,WEEKLY_MATCH
-Falkirk,Dundee United,2026-12-26,15:00,2025-2026,0.3,0.15,0.43,3.2,No Bet,Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,29.599999999999998,False,False,False,WEEKLY_MATCH
-RC Celta Fortuna,Eldense,2026-12-21,19:30,2025-2026,0.15,0.15,0.51,3.2,No Bet,Laliga 2,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,27.5,False,False,False,WEEKLY_MATCH
-Bolton Wanderers,Burnley,2026-12-26,12:30,2025-2026,0.3,0.15,0.43,3.2,No Bet,USL Championship,Monday 21 December 2026,Matinée - Match calme,CRITERIA_ANALYZED,29.599999999999998,False,False,False,WEEKLY_MATCH
-FC Basel,FC Luzern,2026-12-21,TBD,2025-2026,0.15,0.15,0.51,3.2,No Bet,Swiss Super League,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,27.5,False,False,False,WEEKLY_MATCH
-Anderlecht,Sint-Truidense,2026-12-27,12:30,2025-2026,0.3,0.15,0.43,3.1,No Bet,Jupiler Pro League,Monday 21 December 2026,Matinée - Match calme,CRITERIA_ANALYZED,29.5,False,False,False,WEEKLY_MATCH
-Rangers,Heart of Midlothian,2026-12-21,TBD,2025-2026,0.15,0.2,0.43,3.1,No Bet,Scottish Premiership,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,26.5,False,False,False,WEEKLY_MATCH
-Lorient,Lille,2026-12-21,TBD,2025-2026,0.15,0.15,0.43,3.1,No Bet,Ligue 1,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,25.0,False,False,False,WEEKLY_MATCH
-Rosenborg,KFUM Oslo,2026-12-21,TBD,2025-2026,0.15,0.15,0.51,3.0,No Bet,Norwegian Eliteserien,Monday 21 December 2026,Horaire standard,CRITERIA_ANALYZED,27.3,False,False,False,WEEKLY_MATCH
-KAA Gent,Antwerp,2026-12-27,17:30,2025-2026,0.15,0.15,0.43,2.9,No Bet,Jupiler Pro League,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,24.799999999999997,False,False,False,WEEKLY_MATCH
-Portsmouth,Watford,2026-12-26,15:00,2025-2026,0.15,0.15,0.43,2.9,No Bet,USL Championship,Monday 21 December 2026,Après-midi - Match classique,CRITERIA_ANALYZED,24.799999999999997,False,False,False,WEEKLY_MATCH
-Standard Liege,Union St.-Gilloise,2026-12-26,19:45,2025-2026,0.15,0.15,0.43,2.7,No Bet,Jupiler Pro League,Monday 21 December 2026,Fin d'après-midi - Bon timing,CRITERIA_ANALYZED,24.599999999999998,False,False,False,WEEKLY_MATCH
+home_team,away_team,match_date,match_time,season,prob_under_2_5,prob_over_2_5,prob_btts,confidence,bet,league,match_day,time_factor,analysis_status
+Ipswich Town,Brentford,2026-12-26,15:00,2025-2026,0.15,0.15,0.43,3.1,No Bet,Premier League,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Tottenham Hotspur,AFC Bournemouth,2026-12-26,15:00,2025-2026,0.15,0.15,0.43,3.3,No Bet,Premier League,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Newcastle United,Manchester City,2026-12-26,20:00,2025-2026,0.15,0.15,0.43,3.2,No Bet,Premier League,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+Manchester United,Nottingham Forest,2026-12-27,16:30,2025-2026,0.15,0.85,0.53,5.7,"+ DE 2,5 BUTS",Premier League,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Crystal Palace,Arsenal,2026-12-27,19:00,2025-2026,0.15,0.85,0.43,5.7,"+ DE 2,5 BUTS",Premier League,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Athletic Club,Real Betis,2026-12-21,20:00,2025-2026,0.15,0.85,0.53,5.9,"+ DE 2,5 BUTS",La Liga,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+FC Famalicao,FC Porto,2026-12-21,20:45,2025-2026,0.15,0.15,0.43,2.9,No Bet,Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+Sporting CP,Estoril,2026-12-22,20:45,2025-2026,0.15,0.82,0.53,5.2,"+ DE 2,5 BUTS",Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+Santa Clara,Estrela,2026-12-27,15:30,2025-2026,0.15,0.15,0.43,2.9,No Bet,Primeira Liga,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Maritimo,Braga,2026-12-28,18:00,2025-2026,0.15,0.85,0.43,4.9,"+ DE 2,5 BUTS",Primeira Liga,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+FC Porto,C.D. Nacional,2026-12-28,20:45,2025-2026,0.15,0.15,0.51,3.2,No Bet,Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+Club Brugge,Royal Charleroi SC,2026-12-26,12:30,2025-2026,0.15,0.85,0.43,5.0,"+ DE 2,5 BUTS",Jupiler Pro League,Monday 21 December 2026,Matinée - Match calme,BASIC_SCAN
+Standard Liege,Union St.-Gilloise,2026-12-26,19:45,2025-2026,0.15,0.15,0.43,2.9,No Bet,Jupiler Pro League,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Anderlecht,Sint-Truidense,2026-12-27,12:30,2025-2026,0.15,0.15,0.43,3.0,No Bet,Jupiler Pro League,Monday 21 December 2026,Matinée - Match calme,BASIC_SCAN
+Racing Genk,Lommel SK,2026-12-27,15:00,2025-2026,0.15,0.85,0.51,5.2,"+ DE 2,5 BUTS",Jupiler Pro League,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+KAA Gent,Antwerp,2026-12-27,17:30,2025-2026,0.35,0.85,0.43,5.5,"+ DE 2,5 BUTS",Jupiler Pro League,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Olympiacos,AEK Athens,2026-12-23,18:00,2025-2026,0.15,0.82,0.43,5.0,"+ DE 2,5 BUTS",Super League Greece,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Orlando Pirates,Polokwane City FC,2026-12-22,17:30,2025-2026,0.15,0.15,0.43,2.9,No Bet,South African Premier Division,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Durban City,Chippa United,2026-12-23,17:30,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",South African Premier Division,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Bolton Wanderers,Burnley,2026-12-26,12:30,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",USL Championship,Monday 21 December 2026,Matinée - Match calme,BASIC_SCAN
+Cardiff City,Millwall,2026-12-26,15:00,2025-2026,0.15,0.15,0.43,3.0,No Bet,USL Championship,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Charlton Athletic,Southampton,2026-12-26,15:00,2025-2026,0.15,0.85,0.61,5.3,"+ DE 2,5 BUTS",USL Championship,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Lincoln City,West Bromwich Albion,2026-12-26,15:00,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",USL Championship,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Portsmouth,Watford,2026-12-26,15:00,2025-2026,0.15,0.15,0.43,2.7,No Bet,USL Championship,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Stoke City,Wrexham,2026-12-26,15:00,2025-2026,0.15,0.85,0.53,5.2,"+ DE 2,5 BUTS",USL Championship,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+West Ham United,Norwich City,2026-12-26,15:00,2025-2026,0.15,0.85,0.61,5.6,"+ DE 2,5 BUTS",USL Championship,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+RC Celta Fortuna,Eldense,2026-12-21,19:30,2025-2026,0.15,0.85,0.43,5.0,"+ DE 2,5 BUTS",Laliga 2,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Celtic,Motherwell,2026-12-26,15:00,2025-2026,0.15,0.15,0.61,3.3,BTTS,Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Dundee,St Mirren,2026-12-26,15:00,2025-2026,0.15,0.85,0.43,5.0,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Falkirk,Dundee United,2026-12-26,15:00,2025-2026,0.15,0.15,0.51,3.4,No Bet,Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+St Johnstone,Aberdeen,2026-12-26,15:00,2025-2026,0.15,0.85,0.53,5.2,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Après-midi - Match classique,BASIC_SCAN
+Kilmarnock,Rangers,2026-12-26,17:45,2025-2026,0.15,0.15,0.43,3.0,No Bet,Scottish Premiership,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Heart of Midlothian,Hibernian,2026-12-27,12:00,2025-2026,0.15,0.85,0.61,5.7,"+ DE 2,5 BUTS",Scottish Premiership,Monday 21 December 2026,Matinée - Match calme,BASIC_SCAN

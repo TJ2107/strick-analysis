@@ -1,5 +1,45 @@
 {
-  "timestamp": "2026-12-21T16:50:23.304322",
+  "timestamp": "2026-12-21T17:54:57.966459",
   "url": "https://www.espn.com/soccer/schedule/_/league/por.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "FC Famalicao",
+      "away_team": "FC Porto",
+      "match_date": "2026-12-21",
+      "match_time": "03:45",
+      "league": "Primeira Liga",
+      "season": "2025-2026",
+      "venue": "Estádio Municipal 22 de Junho, Vila Nova de Famalicão, Portugal",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_fc_famalicao",
+      "away_url": "#espn_team_fc_porto",
+      "source": "espn_primeira_liga"
+    },
+    {
+      "home_team": "Sporting CP",
+      "away_team": "Estoril",
+      "match_date": "2026-12-21",
+      "match_time": "03:45",
+      "league": "Primeira Liga",
+      "season": "2025-2026",
+      "venue": "Estádio José Alvalade, Lisbon, Portugal",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_sporting_cp",
+      "away_url": "#espn_team_estoril",
+      "source": "espn_primeira_liga"
+    },
+    {
+      "home_team": "Santa Clara",
+      "away_team": "Estrela",
+      "match_date": "2026-12-21",
+      "match_time": "10:30",
+      "league": "Primeira Liga",
+      "season": "2025-2026",
+      "venue": "Estádio de São Miguel, Ponta Delgada, Portugal",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_santa_clara",
+      "away_url": "#espn_team_estrela",
+      "source": "espn_primeira_liga"
+    }
+  ]
 }
