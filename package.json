@@ -5,8 +5,7 @@
   "scripts": {
     "build:frontend": "npm --prefix frontend ci && npm --prefix frontend run build",
     "test:worker": "node --test worker/football.test.js",
-    "deploy:schedules": "wrangler deploy --config worker/schedules/schedule-1.jsonc && wrangler deploy --config worker/schedules/schedule-2.jsonc && wrangler deploy --config worker/schedules/schedule-3.jsonc && wrangler deploy --config worker/schedules/schedule-4.jsonc && wrangler deploy --config worker/schedules/schedule-5.jsonc && wrangler deploy --config worker/schedules/schedule-6.jsonc",
-    "deploy:cloudflare": "npm run build:frontend && npm run deploy:schedules && wrangler deploy",
+    "deploy:cloudflare": "npm run build:frontend && wrangler deploy",
     "deploy": "npm run deploy:cloudflare"
   },
   "devDependencies": {

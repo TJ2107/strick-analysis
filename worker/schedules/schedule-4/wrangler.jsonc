@@ -1,7 +1,7 @@
 {
-  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "strick-analysis-schedule-4",
-  "main": "../schedule-service.js",
+  "main": "../../schedule-service.js",
   "compatibility_date": "2026-12-21",
   "workers_dev": false,
   "vars": {

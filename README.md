@@ -131,7 +131,9 @@ Six Workers internes récupèrent les calendriers ESPN par groupes de ligues; ce
 permet de rester sous la limite Free de 50 sous-requêtes par requête. Ils
 interrogent 32 ligues sur les huit prochains jours et ne sont pas exposés sur
 `workers.dev`. Chaque service est limité à 48 appels ESPN, sous le plafond
-Free de 50 sous-requêtes par requête.
+Free de 50 sous-requêtes par requête. Chaque Worker de calendrier est déployé
+comme un projet Workers Builds distinct dans le même dépôt, conformément au
+workflow monorepo Cloudflare.
 
 Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
 
@@ -139,13 +141,29 @@ Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
    puis connecter GitHub et sélectionner `TJ2107/strick-analysis`.
 2. Définir `main` comme branche de production et la racine du dépôt comme
    répertoire du projet.
-3. Utiliser `npm ci` comme commande de build et `npm run deploy:cloudflare`
-   comme commande de déploiement.
+3. Pour le Worker principal (`strick-analysis`), utiliser `/` comme répertoire
+   racine, `npm ci` comme commande de build et `npm run deploy:cloudflare` comme
+   commande de déploiement.
 4. Conserver `SKIP_DEPENDENCY_INSTALL=1` pour éviter l'installation automatique
    des dépendances Python de la version locale; `npm ci` installe explicitement
    les dépendances JavaScript nécessaires au déploiement.
-5. Enregistrer et lancer le déploiement. Le script construit le frontend,
-   déploie les six Workers internes puis le Worker principal.
+5. Connecter aussi le dépôt aux six Workers de calendrier, un projet par Worker.
+   Pour chaque projet, choisir le répertoire racine indiqué ci-dessous, laisser
+   la commande de build vide et définir `npx --yes wrangler@4.176.2 deploy` comme
+   commande de déploiement :
+
+   | Worker | Répertoire racine |
+   | --- | --- |
+   | `strick-analysis-schedule-1` | `/worker/schedules/schedule-1` |
+   | `strick-analysis-schedule-2` | `/worker/schedules/schedule-2` |
+   | `strick-analysis-schedule-3` | `/worker/schedules/schedule-3` |
+   | `strick-analysis-schedule-4` | `/worker/schedules/schedule-4` |
+   | `strick-analysis-schedule-5` | `/worker/schedules/schedule-5` |
+   | `strick-analysis-schedule-6` | `/worker/schedules/schedule-6` |
+
+6. Déployer d'abord les six Workers de calendrier, puis le Worker principal.
+   Le script principal construit le frontend et déploie uniquement l'API; les
+   projets de calendrier se déploient séparément à chaque push.
 
 Après cette connexion, chaque push sur `main` déploie les Workers et le
 frontend sans conteneur ni forfait Workers Paid. Le Durable Object utilise le
