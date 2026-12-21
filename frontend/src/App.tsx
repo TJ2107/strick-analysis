@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
+import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
 import './App.css'
 
 interface Match {
+  match_id?: string
   home_team: string
   away_team: string
   match_date: string
   match_time: string
+  kickoff_utc?: string
+  league_id?: string
   league: string
+  confederation?: string
   confidence?: number
   prob_under_2_5?: number
   prob_over_2_5?: number
@@ -22,6 +27,24 @@ interface MatchResponse {
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
+const PERIOD_OPTIONS: { value: MatchPeriod; label: string }[] = [
+  { value: 'all', label: 'Toutes les dates' },
+  { value: 'today', label: "Aujourd'hui" },
+  { value: 'tomorrow', label: 'Demain' },
+  { value: 'weekend', label: 'Week-end' },
+  { value: 'week', label: 'Cette semaine' },
+]
+
+const CONFEDERATION_OPTIONS = [
+  { value: 'UEFA', label: 'UEFA · Europe' },
+  { value: 'CAF', label: 'CAF · Afrique' },
+  { value: 'AFC', label: 'AFC · Asie' },
+  { value: 'CONCACAF', label: 'CONCACAF · Amérique du Nord/Centrale' },
+  { value: 'CONMEBOL', label: 'CONMEBOL · Amérique du Sud' },
+  { value: 'OFC', label: 'OFC · Océanie' },
+  { value: 'International', label: 'FIFA / International' },
+]
 
 async function fetchMatches(refresh = false): Promise<MatchResponse> {
   const endpoint = refresh ? '/api/matches/refresh' : '/api/matches'
@@ -43,15 +66,23 @@ function percentage(value: number | undefined) {
 function kickoff(match: Match) {
   if (!match.match_date || match.match_date === 'TBD') return 'Date à confirmer'
 
-  const date = new Date(`${match.match_date}T12:00:00`)
+  const kickoffDate = match.kickoff_utc ? new Date(match.kickoff_utc) : null
+  const date = kickoffDate && !Number.isNaN(kickoffDate.getTime())
+    ? kickoffDate
+    : new Date(`${match.match_date}T12:00:00`)
+  if (Number.isNaN(date.getTime())) return 'Date à confirmer'
+
   const day = new Intl.DateTimeFormat('fr-FR', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
   }).format(date)
+  const time = kickoffDate && !Number.isNaN(kickoffDate.getTime())
+    ? new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(date)
+    : match.match_time
 
-  return match.match_time && match.match_time !== 'TBD'
-    ? `${day} · ${match.match_time}`
+  return time && time !== 'TBD'
+    ? `${day} · ${time}`
     : `${day} · Heure à confirmer`
 }
 
@@ -68,7 +99,10 @@ function App() {
   const [matches, setMatches] = useState<Match[]>([])
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [selectedLeague, setSelectedLeague] = useState('Toutes les ligues')
+  const [selectedPeriod, setSelectedPeriod] = useState<MatchPeriod>('all')
+  const [selectedLeague, setSelectedLeague] = useState('all')
+  const [selectedConfederation, setSelectedConfederation] = useState('all')
+  const [todayKey, setTodayKey] = useState(() => getLocalDateKey(new Date()))
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -121,24 +155,46 @@ function App() {
     }
   }, [])
 
-  const leagues = useMemo(
-    () => [...new Set(matches.map((match) => match.league).filter(Boolean))].sort(),
+  useEffect(() => {
+    const updateTodayKey = () => {
+      const currentKey = getLocalDateKey(new Date())
+      setTodayKey((previousKey) => previousKey === currentKey ? previousKey : currentKey)
+    }
+    const interval = window.setInterval(updateTodayKey, 60_000)
+
+    return () => window.clearInterval(interval)
+  }, [])
+
+  const competitions = useMemo(
+    () => {
+      const byId = new Map<string, string>()
+      for (const match of matches) {
+        const id = match.league_id || match.league
+        if (id && match.league) byId.set(id, match.league)
+      }
+      return [...byId].map(([id, name]) => ({ id, name }))
+        .sort((first, second) => first.name.localeCompare(second.name, 'fr'))
+    },
     [matches],
   )
 
   const filteredMatches = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr')
+    const periodNow = new Date(`${todayKey}T12:00:00`)
     return matches.filter((match) => {
       const matchesLeague =
-        selectedLeague === 'Toutes les ligues' || match.league === selectedLeague
+        selectedLeague === 'all' || (match.league_id || match.league) === selectedLeague
+      const matchesConfederation =
+        selectedConfederation === 'all' || match.confederation === selectedConfederation
+      const matchesDate = matchesPeriod(match, selectedPeriod, periodNow)
       const matchesSearch =
         !query ||
-        `${match.home_team} ${match.away_team} ${match.league}`
+        `${match.home_team} ${match.away_team} ${match.league} ${match.confederation ?? ''}`
           .toLocaleLowerCase('fr')
           .includes(query)
-      return matchesLeague && matchesSearch
+      return matchesLeague && matchesConfederation && matchesDate && matchesSearch
     })
-  }, [matches, search, selectedLeague])
+  }, [matches, search, selectedLeague, selectedConfederation, selectedPeriod, todayKey])
 
   const averageConfidence = matches.length
     ? matches.reduce((total, match) => total + (Number(match.confidence) || 0), 0) /
@@ -242,11 +298,11 @@ function App() {
             </article>
             <article className="stat-card">
               <div className="stat-topline">
-                <span>CHAMPIONNATS</span>
+                <span>COMPÉTITIONS</span>
                 <span className="stat-symbol">◈</span>
               </div>
-              <div className="stat-value">{loading ? '—' : leagues.length.toString().padStart(2, '0')}</div>
-              <div className="stat-caption">Compétitions disponibles</div>
+              <div className="stat-value">{loading ? '—' : competitions.length.toString().padStart(2, '0')}</div>
+              <div className="stat-caption">Avec matchs à venir</div>
             </article>
             <article className="stat-card">
               <div className="stat-topline">
@@ -282,24 +338,52 @@ function App() {
               </div>
             </div>
 
+            <div className="period-filters" role="group" aria-label="Filtrer par période">
+              {PERIOD_OPTIONS.map((option) => (
+                <button
+                  className="period-filter"
+                  type="button"
+                  key={option.value}
+                  aria-pressed={selectedPeriod === option.value}
+                  onClick={() => setSelectedPeriod(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
             <div className="filters">
               <label className="search-field">
                 <span className="search-icon">⌕</span>
                 <input
                   type="search"
-                  placeholder="Rechercher une équipe ou une ligue"
+                  placeholder="Rechercher une équipe ou une compétition"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </label>
               <label className="league-select-label">
-                <span className="sr-only">Filtrer par championnat</span>
+                <span className="sr-only">Filtrer par compétition</span>
                 <select
                   value={selectedLeague}
                   onChange={(event) => setSelectedLeague(event.target.value)}
                 >
-                  <option>Toutes les ligues</option>
-                  {leagues.map((league) => <option key={league}>{league}</option>)}
+                  <option value="all">Toutes les compétitions</option>
+                  {competitions.map((competition) => (
+                    <option key={competition.id} value={competition.id}>{competition.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="confederation-select-label">
+                <span className="sr-only">Filtrer par confédération</span>
+                <select
+                  value={selectedConfederation}
+                  onChange={(event) => setSelectedConfederation(event.target.value)}
+                >
+                  <option value="all">Toutes les confédérations</option>
+                  {CONFEDERATION_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -323,7 +407,11 @@ function App() {
             ) : filteredMatches.length ? (
               <div className="match-list">
                 {filteredMatches.map((match, index) => (
-                  <MatchCard key={`${match.match_date}-${match.home_team}-${match.away_team}`} match={match} index={index} />
+                  <MatchCard
+                    key={match.match_id ?? `${match.match_date}-${match.league_id ?? match.league}-${match.home_team}-${match.away_team}`}
+                    match={match}
+                    index={index}
+                  />
                 ))}
               </div>
             ) : (
@@ -332,7 +420,7 @@ function App() {
                 <h3>{matches.length ? 'Aucun résultat pour ces filtres' : 'Aucune rencontre à venir'}</h3>
                 <p>
                   {matches.length
-                    ? 'Essayez un autre nom d’équipe ou choisissez un autre championnat.'
+                    ? 'Essayez une autre date, confédération, équipe ou compétition.'
                     : 'Actualisez les calendriers pour rechercher de nouvelles rencontres.'}
                 </p>
                 {!matches.length && (
@@ -374,7 +462,17 @@ function MatchCard({ match, index }: { match: Match; index: number }) {
     <article className="match-card" style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}>
       <div className="match-main">
         <div className="match-meta">
-          <span className="league-tag"><span className="league-dot" />{match.league || 'Compétition'}</span>
+          <div className="match-league">
+            <span className="league-tag"><span className="league-dot" />{match.league || 'Compétition'}</span>
+            {match.confederation && (
+              <span
+                className="federation-tag"
+                title={CONFEDERATION_OPTIONS.find((option) => option.value === match.confederation)?.label}
+              >
+                {match.confederation}
+              </span>
+            )}
+          </div>
           <span className="match-date">{kickoff(match)}</span>
         </div>
         <div className="teams">

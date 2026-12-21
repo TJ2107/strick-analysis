@@ -1,3 +1,5 @@
+import { getConfederation } from "./leagues.js";
+
 export const LEAGUE_NAMES = {
   "eng.1": "Premier League",
   "esp.1": "La Liga",
@@ -7,7 +9,7 @@ export const LEAGUE_NAMES = {
   "usa.1": "MLS",
   "uefa.champions": "Champions League",
   "uefa.europa": "Europa League",
-  "uefa.conference": "UEFA Conference League",
+  "uefa.europa.conf": "UEFA Conference League",
   "caf.champions": "CAF Champions League",
   "caf.confederation": "CAF Confederation Cup",
   "por.1": "Primeira Liga",
@@ -17,13 +19,10 @@ export const LEAGUE_NAMES = {
   "ned.1": "Eredivisie",
   "sui.1": "Swiss Super League",
   "ksa.1": "Saudi Pro League",
-  "ukr.1": "Ukrainian Premier League",
-  "cro.1": "Croatian First League",
   "rsa.1": "South African Premier Division",
-  "bul.1": "Bulgarian First League",
   "fra.2": "Ligue 2",
   "eng.2": "Championship",
-  "esp.f": "Primera Division Feminine",
+  "esp.w.1": "Liga F",
   "esp.2": "LaLiga 2",
   "isr.1": "Israeli Premier League",
   "sco.1": "Scottish Premiership",
@@ -87,7 +86,7 @@ function parseKickoff(match) {
   return Number.isNaN(timestamp) ? null : timestamp;
 }
 
-export function parseUpcomingEvent(event, leagueId, now = Date.now()) {
+export function parseUpcomingEvent(event, leagueId, now = Date.now(), leagueName) {
   const kickoff = Date.parse(event?.date ?? "");
   const status = event?.status?.type ?? {};
   const statusName = String(status.name ?? "").toUpperCase();
@@ -137,7 +136,9 @@ export function parseUpcomingEvent(event, leagueId, now = Date.now()) {
     match_time: date.toISOString().slice(11, 16),
     kickoff_utc: date.toISOString(),
     season: `${seasonStartYear}-${seasonStartYear + 1}`,
-    league: LEAGUE_NAMES[leagueId] ?? leagueId,
+    league_id: leagueId,
+    league: (LEAGUE_NAMES[leagueId] ?? String(leagueName ?? "").trim()) || leagueId,
+    confederation: getConfederation(leagueId),
     status: "UPCOMING",
     source: "ESPN",
     home_form: String(home.form ?? home.team?.form ?? ""),

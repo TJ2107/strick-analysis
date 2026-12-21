@@ -127,13 +127,20 @@ sur la même origine, sans serveur Python séparé.
 
 Le fichier `wrangler.jsonc` configure le Worker qui sert le frontend construit
 dans `frontend/dist`, l'API et le cache persistant SQLite du Durable Object.
-Six Workers internes récupèrent les calendriers ESPN par groupes de ligues; cela
-permet de rester sous la limite Free de 50 sous-requêtes par requête. Ils
-interrogent 32 ligues sur les huit prochains jours et ne sont pas exposés sur
-`workers.dev`. Chaque service est limité à 48 appels ESPN, sous le plafond
-Free de 50 sous-requêtes par requête. Chaque Worker de calendrier est déployé
-comme un projet Workers Builds distinct dans le même dépôt, conformément au
-workflow monorepo Cloudflare.
+Six Workers internes récupèrent les calendriers ESPN par groupes de six
+compétitions, sur les huit prochains jours, et ne sont pas exposés sur
+`workers.dev`. Le manifeste comprend les 220 compétitions du catalogue ESPN
+vérifiées et trois identifiants ESPN supplémentaires encore valides. Les
+identifiants obsolètes non reconnus par ESPN sont exclus. Les 38 groupes sont
+répartis en vagues de six appels aux Workers de calendrier. Chaque invocation
+d’un Worker de calendrier effectue au plus 48 appels ESPN, sous le plafond Free
+de 50 sous-requêtes. Le Worker principal effectue au plus 41 sous-requêtes par
+actualisation, cache compris. Chaque Worker de calendrier reste déployé comme
+un projet Workers Builds distinct dans le même dépôt.
+
+Le tableau de bord propose aussi les filtres par date (aujourd’hui, demain,
+week-end et semaine) et par confédération. Les dates et horaires affichés
+correspondent au fuseau horaire local du navigateur.
 
 Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
 

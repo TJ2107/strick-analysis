@@ -4,10 +4,16 @@ import {
   filterUpcomingMatches,
   uniqueMatches,
 } from "./football.js";
+import {
+  ESPN_LEAGUE_IDS,
+  groupLeagueIds,
+} from "./leagues.js";
 
 const CACHE_KEY = "matches-response";
 const LOCK_KEY = "refresh-lock";
 const REFRESH_LOCK_TTL_MS = 120_000;
+const MAX_SUBREQUESTS_PER_REQUEST = 50;
+const CACHE_SUBREQUESTS_PER_REFRESH = 3;
 
 export class StrickApiCache extends DurableObject {
   async fetch(request) {
@@ -67,17 +73,23 @@ async function refreshMatches(env) {
     env.SCHEDULE_5,
     env.SCHEDULE_6,
   ];
+  const scheduleGroups = groupLeagueIds(ESPN_LEAGUE_IDS);
+  if (scheduleGroups.length + CACHE_SUBREQUESTS_PER_REFRESH > MAX_SUBREQUESTS_PER_REQUEST) {
+    throw new Error("The ESPN catalog exceeds the Workers Free-plan subrequest budget.");
+  }
   const matches = [];
   let successfulGroups = 0;
   let successfulRequests = 0;
   let failedRequests = 0;
 
-  // Six service calls stay within the Free plan's outgoing-connection limit.
-  for (let offset = 0; offset < services.length; offset += 6) {
+  for (let offset = 0; offset < scheduleGroups.length; offset += services.length) {
     const groupResponses = await Promise.all(
-      services.slice(offset, offset + 6).map(async (service) => {
+      scheduleGroups.slice(offset, offset + services.length).map(async (leagueIds, index) => {
+        const service = services[(offset + index) % services.length];
+        const url = new URL("https://schedule.internal/fixtures");
+        url.searchParams.set("leagues", leagueIds.join(","));
         try {
-          const response = await service.fetch("https://schedule.internal/fixtures");
+          const response = await service.fetch(url);
           if (!response.ok) {
             const detail = await response.text();
             console.error(`Schedule worker failed (${response.status}): ${detail}`);
@@ -117,7 +129,6 @@ async function refreshMatches(env) {
   }
 
   const analyzedMatches = upcomingMatches
-    .slice(0, 100)
     .map(analyzeFixture);
 
   return {

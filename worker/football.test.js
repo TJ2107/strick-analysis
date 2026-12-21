@@ -8,6 +8,11 @@ import {
   utcDateKey,
 } from "./football.js";
 import { fetchScheduleGroup } from "./schedule-service.js";
+import {
+  ESPN_LEAGUE_IDS,
+  getConfederation,
+  groupLeagueIds,
+} from "./leagues.js";
 
 const now = new Date("2026-12-21T12:00:00.000Z");
 
@@ -40,13 +45,40 @@ function event({
 }
 
 test("parses ESPN fixtures with the actual home and away names", () => {
-  const match = parseUpcomingEvent(event(), "eng.1", now.getTime());
+  const match = parseUpcomingEvent(event(), "eng.1", now.getTime(), "English Premier League");
 
   assert.equal(match.home_team, "Home Club");
   assert.equal(match.away_team, "Away Club");
   assert.equal(match.match_date, "2026-12-22");
   assert.equal(match.match_time, "18:30");
+  assert.equal(match.league_id, "eng.1");
   assert.equal(match.league, "Premier League");
+  assert.equal(match.confederation, "UEFA");
+});
+
+test("uses ESPN competition names and classifies competitions by confederation", () => {
+  const match = parseUpcomingEvent(
+    event(),
+    "mex.1",
+    now.getTime(),
+    "Mexican Liga BBVA MX",
+  );
+
+  assert.equal(match.league, "Mexican Liga BBVA MX");
+  assert.equal(match.confederation, "CONCACAF");
+  assert.equal(getConfederation("fifa.worldq.ofc"), "OFC");
+  assert.equal(getConfederation("global.finalissima"), "International");
+});
+
+test("groups every verified ESPN competition within the per-request budget", () => {
+  const groups = groupLeagueIds();
+  const groupedIds = groups.flat();
+
+  assert.equal(groupedIds.length, ESPN_LEAGUE_IDS.length);
+  assert.equal(new Set(groupedIds).size, ESPN_LEAGUE_IDS.length);
+  assert.ok(groups.every((group) => group.length <= 6));
+  assert.equal(groups.length, 38);
+  assert.ok(groups.length + 3 <= 50);
 });
 
 test("excludes played, live, and malformed fixtures", () => {
@@ -86,13 +118,13 @@ test("produces bounded probabilities from recent form", () => {
   assert.equal(result.analysis_status, "FORM_ESTIMATE");
 });
 
-test("requests at most 48 scoreboards per six-league service", async () => {
+test("requests at most 48 scoreboards per six-league service invocation", async () => {
   let calls = 0;
   const result = await fetchScheduleGroup(
-    { LEAGUE_IDS: "eng.1,esp.1,ger.1,ita.1,fra.1,usa.1" },
+    ESPN_LEAGUE_IDS.slice(0, 6).join(","),
     async () => {
       calls += 1;
-      return Response.json({ events: [] });
+      return Response.json({ leagues: [{ name: "Test League" }], events: [] });
     },
     now,
   );
@@ -102,10 +134,17 @@ test("requests at most 48 scoreboards per six-league service", async () => {
   assert.equal(result.failed_requests, 0);
 });
 
+test("rejects league identifiers outside the verified ESPN catalog", async () => {
+  await assert.rejects(
+    fetchScheduleGroup("unknown.league", async () => Response.json({ events: [] }), now),
+    /valid ESPN league identifiers/,
+  );
+});
+
 test("rejects schedule groups that exceed the Free-plan subrequest budget", async () => {
   await assert.rejects(
     fetchScheduleGroup(
-      { LEAGUE_IDS: "eng.1,esp.1,ger.1,ita.1,fra.1,usa.1,por.1" },
+      ESPN_LEAGUE_IDS.slice(0, 7).join(","),
       async () => Response.json({ events: [] }),
       now,
     ),

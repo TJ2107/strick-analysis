@@ -3,8 +3,5 @@
   "name": "strick-analysis-schedule-4",
   "main": "../../schedule-service.js",
   "compatibility_date": "2026-12-21",
-  "workers_dev": false,
-  "vars": {
-    "LEAGUE_IDS": "ksa.1,ukr.1,cro.1,rsa.1,bul.1"
-  }
+  "workers_dev": false
 }

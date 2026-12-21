@@ -3,25 +3,26 @@ import {
   uniqueMatches,
   utcDateKey,
 } from "./football.js";
+import { isEspnLeagueId } from "./leagues.js";
 
 const DAYS_AHEAD_INCLUSIVE = 7;
 const MAX_CONCURRENT_FETCHES = 6;
 const MAX_SCOREBOARD_REQUESTS = 48;
 
 export async function fetchScheduleGroup(
-  env,
+  requestedLeagueIds,
   fetchImpl = fetch,
   now = new Date(),
 ) {
-  const leagueIds = String(env.LEAGUE_IDS ?? "")
+  const leagueIds = String(requestedLeagueIds ?? "")
     .split(",")
     .map((leagueId) => leagueId.trim())
     .filter(Boolean);
   if (
     !leagueIds.length ||
-    leagueIds.some((leagueId) => !/^[a-z0-9.]+$/i.test(leagueId))
+    leagueIds.some((leagueId) => !isEspnLeagueId(leagueId))
   ) {
-    throw new Error("LEAGUE_IDS must contain valid ESPN league identifiers.");
+    throw new Error("leagues must contain valid ESPN league identifiers.");
   }
   if (leagueIds.length * (DAYS_AHEAD_INCLUSIVE + 1) > MAX_SCOREBOARD_REQUESTS) {
     throw new Error(
@@ -55,10 +56,16 @@ export async function fetchScheduleGroup(
           throw new Error(`ESPN returned HTTP ${response.status}.`);
         }
         const scoreboard = await response.json();
+        const leagueName = scoreboard.leagues?.[0]?.name;
         return {
           leagueId,
           events: (scoreboard.events ?? [])
-            .map((event) => parseUpcomingEvent(event, leagueId, now.getTime()))
+            .map((event) => parseUpcomingEvent(
+              event,
+              leagueId,
+              now.getTime(),
+              leagueName,
+            ))
             .filter(Boolean),
         };
       } catch (error) {
@@ -89,9 +96,10 @@ export async function fetchScheduleGroup(
 }
 
 export default {
-  async fetch(_request, env) {
+  async fetch(request) {
     try {
-      return Response.json(await fetchScheduleGroup(env));
+      const leagueIds = new URL(request.url).searchParams.get("leagues");
+      return Response.json(await fetchScheduleGroup(leagueIds));
     } catch (error) {
       console.error("Could not load ESPN fixtures:", error);
       return Response.json(
