@@ -1,5 +1,71 @@
 {
-  "timestamp": "2026-12-21T19:43:35.500703",
+  "timestamp": "2026-12-21T20:21:45.464222",
   "url": "https://www.espn.com/soccer/schedule/_/league/ita.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Fiorentina",
+      "away_team": "Bologna",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Serie A",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_fiorentina",
+      "away_url": "#espn_team_bologna",
+      "source": "espn_serie_a"
+    },
+    {
+      "home_team": "Torino",
+      "away_team": "Cagliari",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Serie A",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_torino",
+      "away_url": "#espn_team_cagliari",
+      "source": "espn_serie_a"
+    },
+    {
+      "home_team": "enezia 1",
+      "away_team": "2Monza",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Serie A",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_enezia_1",
+      "away_url": "#espn_team_2monza",
+      "source": "espn_serie_a"
+    },
+    {
+      "home_team": "Genoa",
+      "away_team": "Udinese",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Serie A",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_genoa",
+      "away_url": "#espn_team_udinese",
+      "source": "espn_serie_a"
+    },
+    {
+      "home_team": "Atalanta",
+      "away_team": "Napoli",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Serie A",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_atalanta",
+      "away_url": "#espn_team_napoli",
+      "source": "espn_serie_a"
+    }
+  ]
 }

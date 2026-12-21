@@ -1,5 +1,45 @@
 {
-  "timestamp": "2026-12-21T19:43:35.314039",
+  "timestamp": "2026-12-21T20:21:43.986869",
   "url": "https://www.espn.com/soccer/schedule/_/league/ger.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "fB",
+      "away_team": "Stuttgart",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Bundesliga",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_fb",
+      "away_url": "#espn_team_stuttgart",
+      "source": "espn_bundesliga"
+    },
+    {
+      "home_team": "1. FC Union Berlin",
+      "away_team": "TSG Hoffenheim",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Bundesliga",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_1._fc_union_berlin",
+      "away_url": "#espn_team_tsg_hoffenheim",
+      "source": "espn_bundesliga"
+    },
+    {
+      "home_team": "Schalke 04",
+      "away_team": "Borussia Mönchengladbach",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Bundesliga",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_schalke_04",
+      "away_url": "#espn_team_borussia_mönchengladbach",
+      "source": "espn_bundesliga"
+    }
+  ]
 }

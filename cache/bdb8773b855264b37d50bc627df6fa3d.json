@@ -1,5 +1,19 @@
 {
-  "timestamp": "2026-12-21T19:43:46.226934",
+  "timestamp": "2026-12-21T20:22:10.003965",
   "url": "https://www.espn.com/soccer/schedule/_/league/den.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "iborg FF 2",
+      "away_team": "0Sønderjyske Fodbold",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Danish Superliga",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_iborg_ff_2",
+      "away_url": "#espn_team_0sønderjyske_fodbold",
+      "source": "espn_danish_superliga"
+    }
+  ]
 }
