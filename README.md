@@ -130,7 +130,8 @@ dans `frontend/dist`, l'API et le cache persistant SQLite du Durable Object.
 Six Workers internes récupèrent les calendriers ESPN par groupes de ligues; cela
 permet de rester sous la limite Free de 50 sous-requêtes par requête. Ils
 interrogent 32 ligues sur les huit prochains jours et ne sont pas exposés sur
-`workers.dev`.
+`workers.dev`. Chaque service est limité à 48 appels ESPN, sous le plafond
+Free de 50 sous-requêtes par requête.
 
 Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
 
@@ -140,8 +141,9 @@ Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
    répertoire du projet.
 3. Utiliser `npm ci` comme commande de build et `npm run deploy:cloudflare`
    comme commande de déploiement.
-4. Supprimer la variable `SKIP_DEPENDENCY_INSTALL` si elle avait été ajoutée
-   pour l'ancien conteneur Python.
+4. Conserver `SKIP_DEPENDENCY_INSTALL=1` pour éviter l'installation automatique
+   des dépendances Python de la version locale; `npm ci` installe explicitement
+   les dépendances JavaScript nécessaires au déploiement.
 5. Enregistrer et lancer le déploiement. Le script construit le frontend,
    déploie les six Workers internes puis le Worker principal.
 

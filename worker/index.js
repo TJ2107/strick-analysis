@@ -69,6 +69,8 @@ async function refreshMatches(env) {
   ];
   const matches = [];
   let successfulGroups = 0;
+  let successfulRequests = 0;
+  let failedRequests = 0;
 
   // Six service calls stay within the Free plan's outgoing-connection limit.
   for (let offset = 0; offset < services.length; offset += 6) {
@@ -92,6 +94,8 @@ async function refreshMatches(env) {
     for (const result of groupResponses) {
       if (result) {
         successfulGroups += 1;
+        successfulRequests += result.attempted_requests - result.failed_requests;
+        failedRequests += result.failed_requests;
         matches.push(...result.matches);
       }
     }
@@ -101,8 +105,14 @@ async function refreshMatches(env) {
     throw new Error("Tous les services de calendrier ESPN sont indisponibles.");
   }
 
-  const upcomingMatches = filterUpcomingMatches(uniqueMatches(matches));
+  const upcomingMatches = filterUpcomingMatches(uniqueMatches(matches))
+    .sort((first, second) =>
+      Date.parse(first.kickoff_utc) - Date.parse(second.kickoff_utc),
+    );
   if (!upcomingMatches.length) {
+    if (failedRequests > 0 || successfulRequests === 0) {
+      throw new Error("ESPN returned incomplete schedule data and no upcoming fixtures.");
+    }
     return null;
   }
 

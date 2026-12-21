@@ -48,7 +48,9 @@ export async function fetchScheduleGroup(
       url.searchParams.set("limit", "100");
 
       try {
-        const response = await fetchImpl(url);
+        const response = await fetchImpl(url, {
+          signal: AbortSignal.timeout(10_000),
+        });
         if (!response.ok) {
           throw new Error(`ESPN returned HTTP ${response.status}.`);
         }
