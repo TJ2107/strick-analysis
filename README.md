@@ -1,10 +1,11 @@
 # Strick Analysis V.2.0
 
-Application d'analyse de paris sportifs pour le football utilisant des données de plusieurs sources : ESPN, Ruedesjoueurs et Betmines.
+Application d'analyse de paris sportifs pour le football utilisant des données de
+plusieurs sources : ESPN, Ruedesjoueurs et Betmines.
 
 ## Structure du Projet
 
-```
+```text
 Wind/
 ├── main.py                 # Point d'entrée principal
 ├── enhanced_main.py        # Point d'entrée amélioré avec nouvelles fonctionnalités
@@ -31,7 +32,8 @@ Wind/
 
 ## Fonctionnalités
 
-- **Scraping automatique** : Récupération des données de matchs depuis plusieurs sources (ESPN, Ruedesjoueurs, Betmines)
+- **Scraping automatique** : Récupération des données de matchs depuis plusieurs
+  sources (ESPN, Ruedesjoueurs, Betmines)
 - **Analyse prédictive** : Calcul de probabilités pour Under 2.5, Over 2.5 et BTTS
 - **Interface graphique** : GUI moderne avec Tkinter
 - **Notifications email** : Envoi automatique des résultats
@@ -40,30 +42,38 @@ Wind/
 
 ### Nouvelles Fonctionnalités de la Version 2.0
 
-1. **Système de notification push** : Alertes en temps réel pour les matchs intéressants
-2. **Analyse comparative des équipes** : Comparaison détaillée entre deux équipes
-3. **Historique des performances** : Suivi des performances des équipes au fil du temps
-4. **Export avancé** : Export des données dans différents formats (PDF, Excel, CSV, JSON)
-5. **Filtres personnalisés** : Filtres avancés par ligues, dates, équipes, etc.
-6. **Statistiques en temps réel** : Mise à jour des statistiques pendant les matchs en direct
+1. **Système de notification push** : Alertes en temps réel pour les matchs
+   intéressants
+2. **Analyse comparative des équipes** : Comparaison détaillée entre deux
+   équipes
+3. **Historique des performances** : Suivi des performances des équipes au fil
+   du temps
+4. **Export avancé** : Export des données dans différents formats (PDF, Excel,
+   CSV, JSON)
+5. **Filtres personnalisés** : Filtres avancés par ligues, dates, équipes,
+   etc.
+6. **Statistiques en temps réel** : Mise à jour des statistiques pendant les
+   matchs en direct
 
 ## Installation
 
 1. Installer les dépendances :
+
 ```bash
 pip install -r requirements.txt
 ```
 
-2. Pour les fonctionnalités PDF, installer reportlab :
+1. Pour les fonctionnalités PDF, installer reportlab :
+
 ```bash
 pip install reportlab
 ```
 
-3. Configurer ChromeDriver :
-   - Télécharger ChromeDriver depuis https://chromedriver.chromium.org/
+1. Configurer ChromeDriver :
+   - Télécharger ChromeDriver depuis <https://chromedriver.chromium.org/>
    - Mettre à jour le chemin dans `config/settings.py`
 
-4. Configurer l'email :
+2. Configurer l'email :
    - Modifier les paramètres email dans `config/settings.py`
    - Utiliser un mot de passe d'application pour Gmail
 
@@ -79,36 +89,53 @@ Modifier les paramètres dans `config/settings.py` :
 ## Utilisation
 
 ### Lancement de l'application
+
 ```bash
 python main.py
 ```
 
 ### Tableau de bord Web (React + FastAPI)
 
-Le tableau de bord Web utilise le moteur d'analyse Python existant et affiche uniquement les matchs à venir.
+Le tableau de bord Web utilise le moteur d'analyse Python existant et affiche
+uniquement les matchs à venir.
 
 1. Installer les dépendances Python et lancer l'API depuis la racine du projet :
+
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m uvicorn api:app --reload --host 127.0.0.1 --port 8000
 ```
 
-2. Dans un second terminal, lancer l'interface :
+1. Dans un second terminal, lancer l'interface :
+
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-3. Ouvrir `http://127.0.0.1:5173`. Le bouton **Actualiser** récupère les rencontres auprès d'ESPN, relance l'analyse et met à jour le CSV des résultats.
+1. Ouvrir `http://127.0.0.1:5173`. Le bouton **Actualiser** récupère les
+   rencontres auprès d'ESPN, relance l'analyse et met à jour le CSV des
+   résultats.
 
-L'API est disponible localement sur `http://127.0.0.1:8000`; sa documentation interactive est sur `/docs`. L'interface Vite transmet les appels `/api` à cette API. Pour afficher l'interface depuis Google AI Studio ou un hébergement distant, l'API Python doit aussi être déployée et son origine autorisée dans `STRICK_ALLOWED_ORIGINS`; une API locale sur `127.0.0.1` n'est pas accessible depuis un navigateur distant.
+L'API est disponible localement sur `http://127.0.0.1:8000`; sa documentation
+interactive est sur `/docs`. L'interface Vite transmet les appels `/api` à
+cette API. Pour afficher l'interface depuis Google AI Studio ou un hébergement
+distant, l'API Python doit aussi être déployée et son origine autorisée dans
+`STRICK_ALLOWED_ORIGINS`; une API locale sur `127.0.0.1` n'est pas accessible
+depuis un navigateur distant.
 
 #### Préparer le backend pour Google Cloud Run
 
-Le `Dockerfile` et `.dockerignore` à la racine préparent uniquement l'API Python pour Cloud Run. Après le déploiement, configurez l'URL de l'API avec `VITE_API_BASE_URL` au moment de construire l'interface web, et définissez `STRICK_ALLOWED_ORIGINS` avec l'origine exacte de l'interface publiée. Un service Cloud Run peut entraîner des frais selon son utilisation; vérifiez le projet, la région et les paramètres d'accès avant de le créer.
+Le `Dockerfile` et `.dockerignore` à la racine préparent uniquement l'API Python
+pour Cloud Run. Après le déploiement, configurez l'URL de l'API avec
+`VITE_API_BASE_URL` au moment de construire l'interface web, et définissez
+`STRICK_ALLOWED_ORIGINS` avec l'origine exacte de l'interface publiée. Un
+service Cloud Run peut entraîner des frais selon son utilisation; vérifiez le
+projet, la région et les paramètres d'accès avant de le créer.
 
 ### Lancement de l'application améliorée
+
 ```bash
 python enhanced_main.py
 ```
@@ -116,16 +143,19 @@ python enhanced_main.py
 ### Scripts d'analyse
 
 1. **Analyse 20 matchs à venir** :
+
 ```bash
 python analyze_20_upcoming_matches_criteria.py
 ```
 
-2. **Analyse 50 meilleurs matchs toute compétition confondue** :
+1. **Analyse 50 meilleurs matchs toute compétition confondue** :
+
 ```bash
 python analyze_50_best_matches_all_competitions.py
 ```
 
 Ou utiliser les fichiers batch :
+
 - `analyze_20_matches.bat` pour l'analyse de 20 matchs
 - `analyze_50_matches.bat` pour l'analyse de 50 matchs
 
@@ -139,7 +169,8 @@ Ou utiliser les fichiers batch :
 ### Nouvelles fonctions de la version 2.0
 
 1. **Comparaison d'équipes** : Bouton "COMPARE" pour comparer deux équipes
-2. **Historique de performance** : Bouton "PERFORMANCE" pour voir l'historique d'une équipe
+2. **Historique de performance** : Bouton "PERFORMANCE" pour voir
+   l'historique d'une équipe
 3. **Export avancé** : Bouton "EXPORT" pour exporter dans différents formats
 4. **Notifications** : Bouton "NOTIFICATIONS" pour voir les alertes en temps réel
 
@@ -152,62 +183,82 @@ Ou utiliser les fichiers batch :
 ## Modules
 
 ### scraper.py
+
 Gère le scraping des données depuis plusieurs sources :
+
 - Récupération des matchs du jour depuis ESPN
 - Extraction des statistiques d'équipes
 - Données head-to-head
 - Intégration de Ruedesjoueurs et Betmines comme sources supplémentaires
 
 ### analyzer.py
+
 Analyse les matchs et génère des prédictions :
+
 - Calcul des probabilités Under 2.5, Over 2.5 et BTTS
 - Score de confiance basé sur les statistiques
 - Recommandations de paris
 
 ### email_service.py
+
 Service d'envoi d'emails :
+
 - Résumé quotidien des analyses
 - Pièce jointe CSV
 - Gestion des erreurs et retry
 
 ### notification_service.py
+
 Service de notifications push :
+
 - Alertes en temps réel pour les matchs intéressants
 - Sauvegarde des notifications dans un fichier JSON
 - Priorité des notifications (haute, moyenne, basse)
 
 ### team_comparator.py
+
 Comparaison détaillée des équipes :
+
 - Analyse comparative des statistiques
 - Prédiction de résultat entre deux équipes
 - Export des comparaisons en PDF
 
 ### performance_history.py
+
 Historique des performances des équipes :
+
 - Suivi des résultats au fil du temps
 - Calcul des métriques de performance
 - Export des historiques en PDF
 
 ### export_service.py
+
 Export avancé des données :
+
 - Export en Excel, CSV, JSON, PDF
 - Rapports formatés avec ReportLab
 - Historique des exports
 
 ### advanced_filters.py
+
 Filtres personnalisés avancés :
+
 - Filtres par date, ligue, équipe, probabilités
 - Requêtes personnalisées
 - Préréglages de filtres
 
 ### real_time_stats.py
+
 Statistiques en temps réel :
+
 - Suivi des matchs en direct
 - Mise à jour automatique des statistiques
 - Alertes en temps réel
 
 ### gui.py
+
 Interface graphique utilisateur :
+
 - Affichage des résultats
 - Contrôles d'analyse
 - Visualisation avec code couleur
@@ -215,13 +266,20 @@ Interface graphique utilisateur :
 
 ### Fournisseurs de Données Actifs
 
-Cette version utilise plusieurs fournisseurs de données pour améliorer la couverture des matchs :
+Cette version utilise plusieurs fournisseurs de données pour améliorer la
+couverture des matchs :
 
-1. **ESPN** (https://www.espn.com/soccer/schedule) - Données principales de matchs internationaux
-2. **Ruedesjoueurs** (https://www.ruedesjoueurs.com/match-en-direct/foot.html) - Informations sur les matchs en direct
-3. **Betmines** (https://betmines.com/fr) - Données de matchs et analyses de paris
+1. **ESPN** (<https://www.espn.com/soccer/schedule>) - Données principales de
+   matchs internationaux
+2. **Ruedesjoueurs**
+   (<https://www.ruedesjoueurs.com/match-en-direct/foot.html>) - Informations
+   sur les matchs en direct
+3. **Betmines** (<https://betmines.com/fr>) - Données de matchs et analyses de
+   paris
 
-Les fournisseurs sont utilisés dans l'ordre de priorité suivant : ESPN (primaire), Ruedesjoueurs, Betmines (secondaires), avec génération de données comme solution de repli.
+Les fournisseurs sont utilisés dans l'ordre de priorité suivant : ESPN
+(primaire), Ruedesjoueurs, Betmines (secondaires), avec génération de données
+comme solution de repli.
 
 ## Sécurité
 
@@ -232,6 +290,7 @@ Les fournisseurs sont utilisés dans l'ordre de priorité suivant : ESPN (primai
 ## Logs
 
 Les logs sont sauvegardés dans `strick_analysis.log` avec :
+
 - Informations d'exécution
 - Erreurs de scraping
 - Statut des envois d'emails

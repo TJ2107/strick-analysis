@@ -1,5 +1,45 @@
 {
-  "timestamp": "2026-12-21T17:55:09.703790",
+  "timestamp": "2026-12-21T19:43:45.623067",
   "url": "https://www.espn.com/soccer/schedule/_/league/isr.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Hapoel Be'er",
+      "away_team": "Hapoel Haifa",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Israeli Premier League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_hapoel_be'er",
+      "away_url": "#espn_team_hapoel_haifa",
+      "source": "espn_israeli_premier_league"
+    },
+    {
+      "home_team": "Maccabi Netanya",
+      "away_team": "Maccabi Haifa",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Israeli Premier League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_maccabi_netanya",
+      "away_url": "#espn_team_maccabi_haifa",
+      "source": "espn_israeli_premier_league"
+    },
+    {
+      "home_team": "Maccabi",
+      "away_team": "Tel",
+      "match_date": "2026-12-21",
+      "match_time": "TBD",
+      "league": "Israeli Premier League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_maccabi",
+      "away_url": "#espn_team_tel",
+      "source": "espn_israeli_premier_league"
+    }
+  ]
 }
