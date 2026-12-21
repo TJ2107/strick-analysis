@@ -3,7 +3,7 @@ Played Matches Filter Module
 Filters out matches that have already been played or are finished
 """
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 import pandas as pd
 
@@ -36,49 +36,43 @@ class PlayedMatchesFilter:
         logging.info(f"[PLAYED_FILTER] Current time: {self.current_time.strftime('%H:%M')} on {today}")
         
         for match in matches:
-            try:
-                match_date = match.get('match_date', 'TBD')
-                match_time = match.get('match_time', 'TBD')
-                match_status = match.get('status', 'UPCOMING')  # Default to upcoming
+            match_date = match.get('match_date')
+            match_time = match.get('match_time', 'TBD')
+            match_status = str(match.get('status', 'UPCOMING')).strip().upper().replace(' ', '_')
 
-                if str(match_status).upper() in ('FINISHED', 'FULL_TIME', 'FINAL', 'ENDED'):
-                    logging.info(f"[PLAYED] Excluded finished match: {match.get('home_team')} vs {match.get('away_team')}")
-                    continue
-                
-                # Skip matches without proper date/time
-                if match_date == 'TBD' or not match_date:
-                    # If date is TBD, consider it as upcoming
-                    upcoming_matches.append(match)
-                    continue
-                
-                # Parse match date
-                if isinstance(match_date, str):
-                    match_date_obj = datetime.strptime(match_date, '%Y-%m-%d').date()
-                else:
-                    match_date_obj = match_date
-                
-                # Check if match is in the past
-                if match_date_obj < today:
-                    # Match is in the past, exclude it
-                    logging.info(f"[PLAYED] Excluded past match: {match.get('home_team')} vs {match.get('away_team')} on {match_date}")
-                    continue
-                
-                # Check if match is today but has already started/finished
-                if match_date_obj == today:
-                    if not self._is_upcoming_match(match_time, current_hour, current_minute) or match_status == 'FINISHED':
-                        # Match has already started or is finished, exclude it
-                        logging.info(f"[PLAYED] Excluded finished/current match: {match.get('home_team')} vs {match.get('away_team')} at {match_time}")
-                        continue
-                
-                # If we reach here, match is upcoming
-                upcoming_matches.append(match)
-                logging.info(f"[OK] Included upcoming match: {match.get('home_team')} vs {match.get('away_team')} at {match_time} on {match_date}")
-                    
-            except Exception as e:
-                logging.warning(f"[ERROR] Error processing match: {e}")
-                # In case of error, include the match to be safe
-                upcoming_matches.append(match)
+            if match_status in {
+                'FINISHED', 'FULL_TIME', 'FINAL', 'ENDED', 'STATUS_FINAL',
+                'IN_PROGRESS', 'STATUS_IN_PROGRESS', 'IN_PLAY', 'INPLAY', 'LIVE',
+                'CANCELLED', 'CANCELED', 'POSTPONED', 'SUSPENDED'
+            }:
+                logging.info(f"[PLAYED] Excluded non-upcoming match: {match.get('home_team')} vs {match.get('away_team')} ({match_status})")
                 continue
+
+            if isinstance(match_date, datetime):
+                match_date_obj = match_date.date()
+            elif isinstance(match_date, date):
+                match_date_obj = match_date
+            else:
+                date_text = str(match_date).strip()
+                if not date_text or date_text.upper() in {'TBD', 'NAN', 'NAT', 'NONE'}:
+                    logging.warning(f"[PLAYED_FILTER] Excluded match with unknown date: {match.get('home_team')} vs {match.get('away_team')}")
+                    continue
+                try:
+                    match_date_obj = datetime.strptime(date_text, '%Y-%m-%d').date()
+                except ValueError:
+                    logging.warning(f"[PLAYED_FILTER] Excluded match with invalid date {date_text!r}")
+                    continue
+
+            if match_date_obj < today:
+                logging.info(f"[PLAYED] Excluded past match: {match.get('home_team')} vs {match.get('away_team')} on {match_date}")
+                continue
+
+            if match_date_obj == today and not self._is_upcoming_match(match_time, current_hour, current_minute):
+                logging.info(f"[PLAYED] Excluded finished/current match: {match.get('home_team')} vs {match.get('away_team')} at {match_time}")
+                continue
+
+            upcoming_matches.append(match)
+            logging.info(f"[OK] Included upcoming match: {match.get('home_team')} vs {match.get('away_team')} at {match_time} on {match_date}")
         
         logging.info(f"[RESULT] Filtered out {len(matches) - len(upcoming_matches)} played matches, {len(upcoming_matches)} remaining")
         return upcoming_matches

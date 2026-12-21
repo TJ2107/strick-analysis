@@ -83,6 +83,31 @@ Modifier les paramètres dans `config/settings.py` :
 python main.py
 ```
 
+### Tableau de bord Web (React + FastAPI)
+
+Le tableau de bord Web utilise le moteur d'analyse Python existant et affiche uniquement les matchs à venir.
+
+1. Installer les dépendances Python et lancer l'API depuis la racine du projet :
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn api:app --reload --host 127.0.0.1 --port 8000
+```
+
+2. Dans un second terminal, lancer l'interface :
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+3. Ouvrir `http://127.0.0.1:5173`. Le bouton **Actualiser** récupère les rencontres auprès d'ESPN, relance l'analyse et met à jour le CSV des résultats.
+
+L'API est disponible localement sur `http://127.0.0.1:8000`; sa documentation interactive est sur `/docs`. L'interface Vite transmet les appels `/api` à cette API. Pour afficher l'interface depuis Google AI Studio ou un hébergement distant, l'API Python doit aussi être déployée et son origine autorisée dans `STRICK_ALLOWED_ORIGINS`; une API locale sur `127.0.0.1` n'est pas accessible depuis un navigateur distant.
+
+#### Préparer le backend pour Google Cloud Run
+
+Le `Dockerfile` et `.dockerignore` à la racine préparent uniquement l'API Python pour Cloud Run. Après le déploiement, configurez l'URL de l'API avec `VITE_API_BASE_URL` au moment de construire l'interface web, et définissez `STRICK_ALLOWED_ORIGINS` avec l'origine exacte de l'interface publiée. Un service Cloud Run peut entraîner des frais selon son utilisation; vérifiez le projet, la région et les paramètres d'accès avant de le créer.
+
 ### Lancement de l'application améliorée
 ```bash
 python enhanced_main.py
