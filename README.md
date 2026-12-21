@@ -136,9 +136,12 @@ Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
    puis connecter GitHub et sélectionner `TJ2107/strick-analysis`.
 2. Définir `main` comme branche de production et la racine du dépôt comme
    répertoire du projet.
-3. Utiliser `npm run build:frontend` comme commande de build et
+3. Utiliser `npm ci && npm run build:frontend` comme commande de build et
    `npx wrangler deploy` comme commande de déploiement.
-4. Enregistrer et lancer le premier déploiement.
+4. Ajouter la variable de build `SKIP_DEPENDENCY_INSTALL=1` pour éviter
+   d'installer les dépendances Python sur le runner; elles sont installées dans
+   l'image par le `Dockerfile`.
+5. Enregistrer et lancer le déploiement.
 
 Après cette connexion, chaque push sur `main` reconstruit le frontend, construit
 l'image Docker dans Workers Builds et déploie le Worker. Les conteneurs
