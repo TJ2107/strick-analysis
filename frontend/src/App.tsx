@@ -142,7 +142,43 @@ interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
+interface ModelTrainingStatus {
+  status: 'never' | 'success' | 'failure'
+  completed_at: string | null
+  model_version: string | null
+  data_through: string | null
+  training_matches: number | null
+  message: string
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
+function isModelTrainingStatus(value: unknown): value is ModelTrainingStatus {
+  if (typeof value !== 'object' || value === null) return false
+  const status = value as Partial<ModelTrainingStatus>
+  return (
+    (status.status === 'never' || status.status === 'success' || status.status === 'failure')
+    && (status.completed_at === null || typeof status.completed_at === 'string')
+    && (status.model_version === null || typeof status.model_version === 'string')
+    && (status.data_through === null || typeof status.data_through === 'string')
+    && (status.training_matches === null || typeof status.training_matches === 'number')
+    && typeof status.message === 'string'
+  )
+}
+
+async function fetchModelTrainingStatus(): Promise<ModelTrainingStatus> {
+  const response = await fetch(`/model-training-status.json?t=${Date.now()}`, {
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    throw new Error('Impossible de récupérer le statut du dernier entraînement.')
+  }
+  const payload: unknown = await response.json()
+  if (!isModelTrainingStatus(payload)) {
+    throw new Error('Le statut du dernier entraînement est invalide.')
+  }
+  return payload
+}
 
 function apiConnectionError() {
   const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname)
@@ -233,6 +269,17 @@ function coverageDate(value?: string | null) {
     : date.toLocaleDateString('fr-FR', { timeZone: 'UTC' })
 }
 
+function trainingDate(value: string | null) {
+  if (!value) return 'date inconnue'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'date inconnue'
+  return `${new Intl.DateTimeFormat('fr-FR', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(date)} UTC`
+}
+
 function formOutcomes(form?: string) {
   const outcomes: Record<string, { label: string; tone: string; title: string }> = {
     W: { label: 'V', tone: 'win', title: 'Victoire' },
@@ -298,6 +345,12 @@ function App() {
   const [historyError, setHistoryError] = useState('')
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
+  const [trainingStatus, setTrainingStatus] = useState<ModelTrainingStatus | null>(null)
+  const [trainingStatusError, setTrainingStatusError] = useState('')
+  const [trainingNotice, setTrainingNotice] = useState<ModelTrainingStatus | null>(null)
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
 
   async function loadHistory() {
     setHistoryLoading(true)
@@ -352,6 +405,20 @@ function App() {
       })
   }
 
+  async function enableTrainingNotifications() {
+    if (typeof Notification === 'undefined') {
+      setNotificationPermission('unsupported')
+      return
+    }
+    try {
+      const permission = await Notification.requestPermission()
+      setNotificationPermission(permission)
+    } catch (notificationError) {
+      console.error('Impossible d’activer les notifications navigateur.', notificationError)
+      setTrainingStatusError('Impossible d’activer les notifications navigateur.')
+    }
+  }
+
   useEffect(() => {
     const handleOnline = () => setIsOnline(true)
     const handleOffline = () => setIsOnline(false)
@@ -371,6 +438,67 @@ function App() {
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('beforeinstallprompt', handleInstallPrompt)
       window.removeEventListener('appinstalled', handleInstalled)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    let requestPending = false
+    let previousCompletedAt: string | null = null
+
+    const updateTrainingStatus = async () => {
+      if (requestPending) return
+      requestPending = true
+      try {
+        const status = await fetchModelTrainingStatus()
+        if (!active) return
+        setTrainingStatus(status)
+        setTrainingStatusError('')
+
+        if (previousCompletedAt && status.completed_at
+          && previousCompletedAt !== status.completed_at) {
+          setTrainingNotice(status)
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification(
+              status.status === 'success'
+                ? 'Entraînement du modèle terminé'
+                : 'Échec de l’entraînement du modèle',
+              {
+                body: status.status === 'success'
+                  ? `${status.model_version ?? 'Modèle mis à jour'} · données jusqu’au ${status.data_through ?? 'date inconnue'}.`
+                  : status.message,
+                icon: '/icons/icon-192.png',
+              },
+            )
+          }
+        }
+        if (status.completed_at) previousCompletedAt = status.completed_at
+      } catch (statusError) {
+        if (active) {
+          setTrainingStatusError(
+            statusError instanceof Error
+              ? statusError.message
+              : 'Impossible de récupérer le statut du dernier entraînement.',
+          )
+        }
+      } finally {
+        requestPending = false
+      }
+    }
+
+    void updateTrainingStatus()
+    const interval = window.setInterval(() => void updateTrainingStatus(), 60_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof Notification !== 'undefined') {
+      const updatePermission = () => setNotificationPermission(Notification.permission)
+      window.addEventListener('focus', updatePermission)
+      return () => window.removeEventListener('focus', updatePermission)
     }
   }, [])
 
@@ -548,6 +676,67 @@ function App() {
         </header>
 
         <div className="page-content">
+          {trainingStatusError ? (
+            <aside className="training-status unavailable" role="status">
+              <span>{trainingStatusError}</span>
+            </aside>
+          ) : trainingStatus && (
+            <aside className={`training-status ${trainingStatus.status}`} role="status">
+              <div className="training-status-copy">
+                <span className="training-status-label">ENTRAÎNEMENT QUOTIDIEN · 00:00 UTC</span>
+                <p>
+                  {trainingStatus.status === 'never'
+                    ? trainingStatus.message
+                    : `${trainingStatus.status === 'success' ? 'Dernier entraînement réussi' : 'Dernier entraînement en échec'} · ${trainingDate(trainingStatus.completed_at)}`}
+                </p>
+                {trainingStatus.status === 'success' && (
+                  <small>
+                    {trainingStatus.model_version} · données jusqu’au {coverageDate(trainingStatus.data_through)}
+                    {trainingStatus.training_matches !== null
+                      ? ` · ${trainingStatus.training_matches.toLocaleString('fr-FR')} matchs`
+                      : ''}
+                  </small>
+                )}
+              </div>
+              {notificationPermission === 'default' && (
+                <button
+                  className="training-notification-button"
+                  type="button"
+                  onClick={() => void enableTrainingNotifications()}
+                >
+                  Activer la notification navigateur
+                </button>
+              )}
+              {notificationPermission === 'denied' && (
+                <small className="training-notification-hint">
+                  Notifications bloquées dans les paramètres du navigateur
+                </small>
+              )}
+            </aside>
+          )}
+          {trainingNotice && (
+            <div className={`training-notification ${trainingNotice.status}`} role="alert">
+              <div>
+                <strong>
+                  {trainingNotice.status === 'success'
+                    ? 'Nouvel entraînement terminé'
+                    : 'Échec du nouvel entraînement'}
+                </strong>
+                <p>
+                  {trainingNotice.status === 'success'
+                    ? `${trainingNotice.model_version ?? 'Modèle actualisé'} · données jusqu’au ${coverageDate(trainingNotice.data_through)}.`
+                    : trainingNotice.message}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fermer la notification"
+                onClick={() => setTrainingNotice(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
           <section className="hero">
             <div className="hero-copy">
               <div className="eyebrow"><span /> CENTRE D’ANALYSE FOOTBALL</div>

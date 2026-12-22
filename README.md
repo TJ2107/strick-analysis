@@ -249,6 +249,24 @@ Les réponses ESPN mises en cache et le rapport de collecte restent sous
 dans `worker/trained-model.js` et ne nécessite aucune requête supplémentaire
 du Worker à l'exécution.
 
+#### Entraînement automatique quotidien
+
+Le workflow GitHub Actions `.github/workflows/daily-model-training.yml` lance
+l'entraînement chaque jour à 00:00 UTC et peut aussi être démarré depuis l'onglet
+**Actions** avec **Run workflow**. Il réutilise le cache des calendriers ESPN,
+publie le nouveau modèle et un statut de réussite/échec sur la branche exécutée.
+Sur `main`, ce push déclenche le déploiement Cloudflare Workers Builds si le dépôt
+est connecté comme décrit ci-dessus. La première exécution peut prendre plus de
+temps, car le cache ESPN doit être constitué.
+
+Le tableau de bord consulte le statut toutes les minutes et affiche la date,
+la version du modèle et la période de données couverte. Si la page est ouverte,
+un nouvel achèvement affiche un avis; une notification système peut être activée
+dans l'application. Si le navigateur est fermé, le dernier résultat est visible
+à la prochaine visite, mais aucune notification Push hors ligne n'est envoyée.
+Les workflows planifiés doivent être activés dans GitHub Actions; le cron indique
+00:00 UTC, mais GitHub peut démarrer une exécution avec un léger retard.
+
 Les statistiques publiées par ESPN peuvent être absentes pour certaines
 compétitions ou équipes. Chaque analyse affiche la date des données, le nombre
 de matchs récents et de matchs domicile/extérieur disponibles, ainsi que la

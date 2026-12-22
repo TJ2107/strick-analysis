@@ -275,6 +275,103 @@
   line-height: 1;
 }
 
+.training-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 18px 0 0;
+  padding: 13px 15px;
+  border: 1px solid rgba(118, 227, 202, 0.18);
+  border-radius: 8px;
+  background: rgba(118, 227, 202, 0.055);
+  color: #b6f1e2;
+}
+
+.training-status.failure,
+.training-status.unavailable {
+  border-color: rgba(251, 142, 118, 0.25);
+  background: rgba(251, 142, 118, 0.07);
+  color: #ffc0ad;
+}
+
+.training-status-copy {
+  min-width: 0;
+}
+
+.training-status-label {
+  color: #84958f;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.training-status p {
+  margin: 5px 0 0;
+  font-size: 12px;
+}
+
+.training-status small {
+  display: block;
+  margin-top: 5px;
+  color: #84958f;
+  font-size: 10px;
+}
+
+.training-notification-button {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(118, 227, 202, 0.25);
+  border-radius: 6px;
+  background: transparent;
+  color: #b6f1e2;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.training-notification-button:hover {
+  background: rgba(118, 227, 202, 0.09);
+}
+
+.training-notification {
+  position: fixed;
+  z-index: 5;
+  top: 82px;
+  right: 22px;
+  display: flex;
+  max-width: min(430px, calc(100vw - 32px));
+  align-items: flex-start;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(118, 227, 202, 0.35);
+  border-radius: 8px;
+  background: #101a18;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+  color: #b6f1e2;
+}
+
+.training-notification.failure {
+  border-color: rgba(251, 142, 118, 0.35);
+  color: #ffc0ad;
+}
+
+.training-notification p {
+  margin: 5px 0 0;
+  color: #a1afac;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.training-notification button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+}
+
 .refresh-icon {
   font-size: 16px;
   line-height: 1;
@@ -1825,6 +1922,21 @@
 
   .install-icon {
     font-size: 13px;
+  }
+
+  .training-status {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 12px;
+    padding: 11px 12px;
+  }
+
+  .training-notification {
+    top: 68px;
+    right: 12px;
+    left: 12px;
+    max-width: none;
   }
 
   .page-content {

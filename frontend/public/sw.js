@@ -75,6 +75,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
 
+  if (url.pathname === '/model-training-status.json') {
+    event.respondWith(fetch(request, { cache: 'no-store' }))
+    return
+  }
+
   if (url.pathname === '/api/matches') {
     event.respondWith(networkFirst(request, API_CACHE))
     return

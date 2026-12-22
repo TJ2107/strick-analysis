@@ -1,0 +1,64 @@
+name: Daily ESPN model training
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-model-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Restore ESPN scoreboard cache
+        uses: actions/cache@v4
+        with:
+          path: data/espn_history/scoreboards
+          key: ${{ runner.os }}-espn-scoreboards-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-espn-scoreboards-
+
+      - name: Install training dependencies
+        run: python -m pip install numpy requests scikit-learn
+
+      - name: Train and export model
+        id: train
+        run: python scripts/train_espn_model.py --max-workers 6
+
+      - name: Write training status
+        if: always()
+        env:
+          TRAIN_OUTCOME: ${{ steps.train.outcome }}
+        run: python scripts/write_model_training_status.py --outcome "$TRAIN_OUTCOME"
+
+      - name: Publish model and status
+        if: always()
+        env:
+          TRAIN_OUTCOME: ${{ steps.train.outcome }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/public/model-training-status.json
+          if [ "$TRAIN_OUTCOME" = "success" ]; then
+            git add worker/trained-model.js
+          fi
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "chore(model): daily training status"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
