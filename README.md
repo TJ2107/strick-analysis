@@ -169,8 +169,13 @@ actualisation, cache compris. Chaque Worker de calendrier reste déployé comme
 un projet Workers Builds distinct dans le même dépôt.
 
 Le tableau de bord propose aussi les filtres par date (aujourd’hui, demain,
-week-end et semaine) et par confédération. Les dates et horaires affichés
-correspondent au fuseau horaire local du navigateur.
+week-end et semaine), par confédération et par compétition. Le menu compétition
+reprend l’index officiel ESPN des ligues, y compris celles sans match à venir;
+les identifiants supplémentaires déjà configurés restent disponibles. Le menu
+mobile permet de rechercher une compétition. Pour synchroniser les noms et
+identifiants ESPN, exécuter
+`.\.venv\Scripts\python.exe scripts\update_espn_league_catalog.py`. Les dates et
+horaires affichés correspondent au fuseau horaire local du navigateur.
 Les boutons **Partager** et **Carte PNG** utilisent la période et les filtres
 actifs pour créer une ou plusieurs images récapitulatives avec les probabilités
 des rencontres. Le partage natif inclut les images lorsque le navigateur le

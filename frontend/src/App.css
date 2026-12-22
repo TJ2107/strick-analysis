@@ -1194,6 +1194,30 @@
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
 }
 
+.filter-select-search {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 8px;
+  border-bottom: 1px solid rgba(218, 242, 235, 0.08);
+  background: #111a1b;
+}
+
+.filter-select-search input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid rgba(218, 242, 235, 0.12);
+  border-radius: 6px;
+  background: #0d1415;
+  color: #e8f1ee;
+  font-size: 11px;
+}
+
+.filter-select-search input::placeholder {
+  color: #788785;
+}
+
 .filter-select-option {
   min-width: 0;
   min-height: 39px;
@@ -1207,6 +1231,13 @@
   overflow-wrap: anywhere;
   text-align: left;
   white-space: normal;
+}
+
+.filter-select-empty {
+  margin: 0;
+  padding: 12px;
+  color: #84958f;
+  font-size: 11px;
 }
 
 .filter-select-option:last-child {

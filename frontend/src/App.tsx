@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
+import { buildCompetitionOptions } from './league-options'
 import { createAnalysisCardFiles, formatAnalysisShareText } from './share-analysis'
 import './App.css'
 
@@ -651,18 +652,7 @@ function App() {
     return () => window.clearInterval(interval)
   }, [])
 
-  const competitions = useMemo(
-    () => {
-      const byId = new Map<string, string>()
-      for (const match of matches) {
-        const id = match.league_id || match.league
-        if (id && match.league) byId.set(id, match.league)
-      }
-      return [...byId].map(([id, name]) => ({ id, name }))
-        .sort((first, second) => first.name.localeCompare(second.name, 'fr'))
-    },
-    [matches],
-  )
+  const competitions = useMemo(() => buildCompetitionOptions(matches), [matches])
 
   const filteredMatches = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr')
@@ -1321,10 +1311,18 @@ function App() {
 
 function FilterSelect({ label, className, value, options, onChange }: FilterSelectProps) {
   const [open, setOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
   const selectedOption = options.find((option) => option.value === value) ?? options[0]
+  const searchable = options.length > 20
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase('fr')
+  const visibleOptions = normalizedQuery
+    ? options.filter((option) =>
+      `${option.label} ${option.value}`.toLocaleLowerCase('fr').includes(normalizedQuery),
+    )
+    : options
 
   useEffect(() => {
     if (!open) return
@@ -1374,7 +1372,10 @@ function FilterSelect({ label, className, value, options, onChange }: FilterSele
           className="filter-select-trigger"
           ref={triggerRef}
           type="button"
-          onClick={() => setOpen((isOpen) => !isOpen)}
+          onClick={() => {
+            setSearchQuery('')
+            setOpen((isOpen) => !isOpen)
+          }}
         >
           <span className="filter-select-value">{selectedOption.label}</span>
           <span className="filter-select-chevron" aria-hidden="true">⌄</span>
@@ -1386,7 +1387,18 @@ function FilterSelect({ label, className, value, options, onChange }: FilterSele
             id={panelId}
             role="group"
           >
-            {options.map((option) => (
+            {searchable && (
+              <label className="filter-select-search">
+                <span className="sr-only">Rechercher une compétition</span>
+                <input
+                  type="search"
+                  placeholder="Rechercher une compétition"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                />
+              </label>
+            )}
+            {visibleOptions.length ? visibleOptions.map((option) => (
               <button
                 aria-pressed={option.value === value}
                 className="filter-select-option"
@@ -1394,13 +1406,16 @@ function FilterSelect({ label, className, value, options, onChange }: FilterSele
                 type="button"
                 onClick={() => {
                   onChange(option.value)
+                  setSearchQuery('')
                   setOpen(false)
                   triggerRef.current?.focus()
                 }}
               >
                 {option.label}
               </button>
-            ))}
+            )) : (
+              <p className="filter-select-empty" role="status">Aucune compétition trouvée.</p>
+            )}
           </div>
         )}
       </div>
