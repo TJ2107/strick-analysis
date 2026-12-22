@@ -31,12 +31,27 @@ interface MatchResponse {
   last_updated: string | null
 }
 
+interface MatchHistoryResponse {
+  matches: Match[]
+  count: number
+  last_updated: string | null
+}
+
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
+function apiConnectionError() {
+  const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+  return new Error(
+    isLocal
+      ? 'API locale injoignable. Démarrez l’API Python sur le port 8000, puis réessayez.'
+      : 'Serveur d’analyse injoignable. Vérifiez votre connexion puis réessayez.',
+  )
+}
 
 const PERIOD_OPTIONS: { value: MatchPeriod; label: string }[] = [
   { value: 'all', label: 'Toutes les dates' },
@@ -58,14 +73,47 @@ const CONFEDERATION_OPTIONS = [
 
 async function fetchMatches(refresh = false): Promise<MatchResponse> {
   const endpoint = refresh ? '/api/matches/refresh' : '/api/matches'
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method: refresh ? 'POST' : 'GET',
-  })
-  const payload = (await response.json()) as MatchResponse | { detail?: string }
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: refresh ? 'POST' : 'GET',
+    })
+  } catch (requestError) {
+    if (requestError instanceof TypeError) throw apiConnectionError()
+    throw requestError
+  }
+  let payload: MatchResponse | { detail?: string }
+  try {
+    payload = (await response.json()) as MatchResponse | { detail?: string }
+  } catch {
+    if (!response.ok) throw apiConnectionError()
+    throw new Error('Le serveur a renvoyé une réponse invalide.')
+  }
   if (!response.ok) {
     throw new Error('detail' in payload ? payload.detail : 'Une erreur est survenue.')
   }
   return payload as MatchResponse
+}
+
+async function fetchMatchHistory(): Promise<MatchHistoryResponse> {
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE_URL}/api/matches/history`)
+  } catch (requestError) {
+    if (requestError instanceof TypeError) throw apiConnectionError()
+    throw requestError
+  }
+  let payload: MatchHistoryResponse | { detail?: string }
+  try {
+    payload = (await response.json()) as MatchHistoryResponse | { detail?: string }
+  } catch {
+    if (!response.ok) throw apiConnectionError()
+    throw new Error('Le serveur a renvoyé une réponse invalide.')
+  }
+  if (!response.ok) {
+    throw new Error('detail' in payload ? payload.detail : 'Impossible de charger l’historique.')
+  }
+  return payload as MatchHistoryResponse
 }
 
 function percentage(value: number | undefined) {
@@ -107,17 +155,40 @@ function updatedLabel(value: string | null) {
 
 function App() {
   const [matches, setMatches] = useState<Match[]>([])
+  const [historyMatches, setHistoryMatches] = useState<Match[]>([])
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [historySearch, setHistorySearch] = useState('')
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(20)
   const [selectedPeriod, setSelectedPeriod] = useState<MatchPeriod>('all')
   const [selectedLeague, setSelectedLeague] = useState('all')
   const [selectedConfederation, setSelectedConfederation] = useState('all')
   const [todayKey, setTodayKey] = useState(() => getLocalDateKey(new Date()))
   const [loading, setLoading] = useState(true)
+  const [historyLoading, setHistoryLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [historyError, setHistoryError] = useState('')
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
+
+  async function loadHistory() {
+    setHistoryLoading(true)
+    setHistoryError('')
+    try {
+      const result = await fetchMatchHistory()
+      setHistoryMatches(result.matches)
+      setVisibleHistoryCount(20)
+    } catch (historyRequestError) {
+      setHistoryError(
+        historyRequestError instanceof Error
+          ? historyRequestError.message
+          : 'Impossible de charger l’historique.',
+      )
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
 
   async function loadMatches(refresh = false) {
     if (refresh) setRefreshing(true)
@@ -128,6 +199,7 @@ function App() {
       const result = await fetchMatches(refresh)
       setMatches(result.matches)
       setLastUpdated(result.last_updated)
+      if (refresh) await loadHistory()
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -175,6 +247,25 @@ function App() {
 
   useEffect(() => {
     let active = true
+    void fetchMatchHistory()
+      .then((result) => {
+        if (active) {
+          setHistoryMatches(result.matches)
+          setVisibleHistoryCount(20)
+        }
+      })
+      .catch((historyRequestError: unknown) => {
+        if (active) {
+          setHistoryError(
+            historyRequestError instanceof Error
+              ? historyRequestError.message
+              : 'Impossible de charger l’historique.',
+          )
+        }
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false)
+      })
     void fetchMatches()
       .then((result) => {
         if (active) {
@@ -241,6 +332,16 @@ function App() {
     })
   }, [matches, search, selectedLeague, selectedConfederation, selectedPeriod, todayKey])
 
+  const filteredHistory = useMemo(() => {
+    const query = historySearch.trim().toLocaleLowerCase('fr')
+    return historyMatches.filter((match) =>
+      !query ||
+      `${match.home_team} ${match.away_team} ${match.league} ${match.bet ?? ''}`
+        .toLocaleLowerCase('fr')
+        .includes(query),
+    )
+  }, [historyMatches, historySearch])
+
   const averageConfidence = matches.length
     ? matches.reduce((total, match) => total + (Number(match.confidence) || 0), 0) /
       matches.length
@@ -266,12 +367,16 @@ function App() {
             <span className="nav-icon">◷</span>
             <span>Matchs à venir</span>
           </a>
+          <a className="nav-item" href="#history">
+            <span className="nav-icon">↺</span>
+            <span>Historique</span>
+          </a>
         </nav>
 
         <div className="sidebar-spacer" />
         <div className="sidebar-note">
           <span className="note-icon">i</span>
-          <p>Estimations de forme non garanties; ce n’est pas un modèle entraîné.</p>
+          <p>Estimations statistiques indicatives, sans garantie de résultat.</p>
         </div>
         <div className="sidebar-footer">
           <span className="footer-dot" />
@@ -316,8 +421,8 @@ function App() {
               <div className="eyebrow"><span /> CENTRE D’ANALYSE FOOTBALL</div>
               <h1>Le jeu, éclairé<br /><em>par les données.</em></h1>
               <p>
-                Retrouvez les calendriers ESPN et des estimations simplifiées
-                calculées à partir de la forme récente des équipes.
+                Retrouvez les calendriers ESPN et les probabilités Poisson + ML
+                calculées à partir des statistiques des équipes.
               </p>
               <a className="hero-link" href="#matches">
                 Explorer les rencontres <span>↓</span>
@@ -444,7 +549,7 @@ function App() {
                 <span className="alert-icon">!</span>
                 <div>
                   <strong>Connexion au serveur impossible</strong>
-                  <p>{error} Vérifiez votre connexion puis réessayez.</p>
+                  <p>{error}</p>
                 </div>
                 <button type="button" onClick={() => void loadMatches()}>Réessayer</button>
               </div>
@@ -488,6 +593,94 @@ function App() {
             )}
           </section>
 
+          <section className="matches-section history-section" id="history">
+            <div className="section-heading">
+              <div>
+                <div className="eyebrow section-eyebrow"><span /> ARCHIVES DES RENCONTRES</div>
+                <h2>Historique des pronostics</h2>
+                <p className="section-subtitle">
+                  Les propositions sont conservées telles qu’elles ont été calculées avant le coup d’envoi.
+                </p>
+              </div>
+              <div className="result-count">
+                <span>{historyMatches.length.toString().padStart(2, '0')}</span>
+                <span>ARCHIVÉS</span>
+              </div>
+            </div>
+
+            <div className="history-toolbar">
+              <label className="search-field">
+                <span className="search-icon">⌕</span>
+                <input
+                  type="search"
+                  aria-label="Rechercher dans l’historique des pronostics"
+                  placeholder="Rechercher une équipe, une compétition ou un pronostic"
+                  value={historySearch}
+                  onChange={(event) => setHistorySearch(event.target.value)}
+                />
+              </label>
+              <button
+                className="refresh-button"
+                type="button"
+                onClick={() => void loadHistory()}
+                disabled={historyLoading}
+              >
+                <span className={historyLoading ? 'refresh-icon spinning' : 'refresh-icon'}>↻</span>
+                {historyLoading ? 'Chargement…' : 'Actualiser l’historique'}
+              </button>
+            </div>
+
+            {historyError && (
+              <div className="alert" role="alert">
+                <span className="alert-icon">!</span>
+                <div>
+                  <strong>Historique indisponible</strong>
+                  <p>{historyError}</p>
+                </div>
+                <button type="button" onClick={() => void loadHistory()}>Réessayer</button>
+              </div>
+            )}
+
+            {historyLoading ? (
+              <div className="loading-state" aria-label="Chargement de l’historique">
+                <span className="loader" />
+                <span>Chargement des anciens pronostics…</span>
+              </div>
+            ) : filteredHistory.length ? (
+              <>
+                <div className="match-list">
+                  {filteredHistory.slice(0, visibleHistoryCount).map((match, index) => (
+                    <MatchCard
+                      key={match.match_id ?? `${match.match_date}-${match.league_id ?? match.league}-${match.home_team}-${match.away_team}`}
+                      match={match}
+                      index={index}
+                      archived
+                    />
+                  ))}
+                </div>
+                {visibleHistoryCount < filteredHistory.length && (
+                  <button
+                    className="history-more-button"
+                    type="button"
+                    onClick={() => setVisibleHistoryCount((count) => count + 20)}
+                  >
+                    Afficher {Math.min(20, filteredHistory.length - visibleHistoryCount)} matchs de plus
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="empty-state">
+                <div className="empty-ball">◷</div>
+                <h3>{historyMatches.length ? 'Aucun match correspondant' : 'Aucun pronostic archivé'}</h3>
+                <p>
+                  {historyMatches.length
+                    ? 'Essayez un autre nom d’équipe, de compétition ou de pronostic.'
+                    : 'Les rencontres seront archivées ici après leur coup d’envoi. Les archives commencent à partir de l’activation de cette fonction.'}
+                </p>
+              </div>
+            )}
+          </section>
+
           <footer className="page-footer">
             <span>STRICK ANALYSIS <span className="footer-separator">·</span> ANALYSE DE MATCHS</span>
             <span>Les indicateurs sont informatifs et ne constituent pas un conseil financier.</span>
@@ -498,7 +691,11 @@ function App() {
   )
 }
 
-function MatchCard({ match, index }: { match: Match; index: number }) {
+function MatchCard({ match, index, archived = false }: {
+  match: Match
+  index: number
+  archived?: boolean
+}) {
   const confidence = Math.min(10, Math.max(0, Number(match.confidence) || 0))
   const confidenceTone = confidence >= 7 ? 'high' : confidence >= 5 ? 'medium' : 'low'
   const initials = (name: string) =>
@@ -518,6 +715,7 @@ function MatchCard({ match, index }: { match: Match; index: number }) {
             {match.analysis_status === 'ESPN_HYBRID_ML_POISSON' && (
               <span className="model-tag">POISSON + ML</span>
             )}
+            {archived && <span className="archive-tag">PRONOSTIC ARCHIVÉ</span>}
             {match.confederation && (
               <span
                 className="federation-tag"

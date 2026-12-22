@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  analyzeFixtures,
   analyzeFixture,
   filterUpcomingMatches,
+  mergeMatchHistory,
+  pastMatchProposals,
   parseUpcomingEvent,
   uniqueMatches,
   utcDateKey,
@@ -103,6 +106,43 @@ test("filters cached fixtures after their kickoff time", () => {
   assert.equal(filterUpcomingMatches(fixtures, now.getTime()).length, 1);
 });
 
+test("archives expired proposals without including upcoming or cancelled fixtures", () => {
+  const fixtures = [
+    {
+      match_id: "past",
+      kickoff_utc: "2026-12-20T18:00:00Z",
+      status: "UPCOMING",
+    },
+    {
+      match_id: "future",
+      kickoff_utc: "2026-12-22T18:30:00Z",
+      status: "UPCOMING",
+    },
+    {
+      match_id: "cancelled",
+      kickoff_utc: "2026-12-20T18:00:00Z",
+      status: "CANCELLED",
+    },
+  ];
+
+  assert.deepEqual(
+    pastMatchProposals(fixtures, now.getTime()).map((match) => match.match_id),
+    ["past"],
+  );
+  assert.deepEqual(
+    mergeMatchHistory(
+      [{ match_id: "past", kickoff_utc: "2026-12-21T00:00:00Z" }],
+      [
+        { match_id: "past", kickoff_utc: "2026-12-21T00:00:00Z" },
+        { match_id: "older", kickoff_utc: "2026-12-19T00:00:00Z" },
+      ],
+      2,
+    )
+      .map((match) => match.match_id),
+    ["older", "past"],
+  );
+});
+
 test("deduplicates matches by ESPN event ID", () => {
   const fixtures = [
     { match_id: "one", home_team: "A", away_team: "B", match_date: "2026-12-22" },
@@ -130,6 +170,23 @@ test("produces bounded probabilities from the trained Poisson and ML model", () 
   ) < 0.02);
   assert.match(result.model_version, /^espn-hybrid-/);
   assert.equal(result.analysis_status, "ESPN_HYBRID_ML_POISSON");
+});
+
+test("analyzes every fixture without treating its array index as the model", () => {
+  const fixtures = [
+    parseUpcomingEvent(event(), "eng.1", now.getTime()),
+    parseUpcomingEvent(
+      event({ id: "fixture-2", homeTeamId: "home-2", awayTeamId: "away-2" }),
+      "eng.1",
+      now.getTime(),
+    ),
+  ];
+
+  const results = analyzeFixtures(fixtures);
+
+  assert.equal(results.length, 2);
+  assert.ok(results.every((match) => match.model_version === TRAINED_MODEL.version));
+  assert.ok(results.every((match) => Number.isFinite(match.expected_home_goals)));
 });
 
 test("uses the exported ESPN team histories for known teams", () => {

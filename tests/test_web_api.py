@@ -33,6 +33,113 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response["count"], 1)
         self.assertEqual(response["matches"][0]["home_team"], "Future FC")
 
+    def test_history_archives_past_predictions_and_deduplicates_them(self):
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        past_match = {
+            "match_id": "past-1",
+            "home_team": "Past FC",
+            "away_team": "City",
+            "match_date": yesterday,
+            "match_time": "18:00",
+            "kickoff_utc": f"{yesterday}T18:00:00Z",
+            "league": "League",
+            "bet": "BTTS",
+            "prob_btts": 0.67,
+            "status": "UPCOMING",
+        }
+        future_match = {
+            "match_id": "future-1",
+            "home_team": "Future FC",
+            "away_team": "United",
+            "match_date": tomorrow,
+            "match_time": "20:00",
+            "kickoff_utc": f"{tomorrow}T20:00:00Z",
+            "league": "League",
+            "bet": "No Bet",
+            "status": "UPCOMING",
+        }
+        cancelled_match = {
+            **past_match,
+            "match_id": "cancelled-1",
+            "home_team": "Cancelled FC",
+            "status": "CANCELLED",
+        }
+
+        with tempfile.TemporaryDirectory() as directory:
+            results_path = Path(directory) / "results.csv"
+            with results_path.open("w", newline="", encoding="utf-8") as csv_file:
+                writer = csv.DictWriter(
+                    csv_file,
+                    fieldnames=list(past_match),
+                )
+                writer.writeheader()
+                writer.writerows([past_match, future_match, cancelled_match])
+
+            with patch.object(api, "_results_path", results_path):
+                first_response = api.get_match_history()
+                second_response = api.get_match_history()
+                saved_upcoming = api.get_matches()
+                saved_history = api._read_match_file(api._history_path())
+
+        self.assertEqual(first_response["count"], 1)
+        self.assertEqual(second_response["count"], 1)
+        self.assertEqual(saved_history[0]["bet"], "BTTS")
+        self.assertEqual(saved_history[0]["prob_btts"], 0.67)
+        self.assertEqual(saved_upcoming["count"], 1)
+        self.assertEqual(saved_upcoming["matches"][0]["home_team"], "Future FC")
+
+    def test_refresh_archives_expired_predictions_before_replacing_upcoming_results(self):
+        yesterday = (date.today() - timedelta(days=1)).isoformat()
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        previous_prediction = {
+            "match_id": "past-2",
+            "home_team": "Past FC",
+            "away_team": "City",
+            "match_date": yesterday,
+            "match_time": "18:00",
+            "kickoff_utc": f"{yesterday}T18:00:00Z",
+            "league": "League",
+            "bet": "1N2 domicile",
+            "status": "UPCOMING",
+        }
+        fixture = {
+            "home_team": "Future FC",
+            "away_team": "United",
+            "match_date": tomorrow,
+            "match_time": "20:00",
+            "league": "League",
+            "status": "UPCOMING",
+        }
+        analysis = {**fixture, "confidence": 6.2, "bet": "No Bet"}
+
+        class FakeProvider:
+            def expand_matches(self, _target_count):
+                return [fixture]
+
+        with tempfile.TemporaryDirectory() as directory:
+            results_path = Path(directory) / "results.csv"
+            with results_path.open("w", newline="", encoding="utf-8") as csv_file:
+                writer = csv.DictWriter(
+                    csv_file,
+                    fieldnames=list(previous_prediction),
+                )
+                writer.writeheader()
+                writer.writerow(previous_prediction)
+
+            with (
+                patch.object(api, "_results_path", results_path),
+                patch.object(api, "RealDataProvider", FakeProvider),
+                patch.object(api, "load_trained_model", return_value={"version": "test"}),
+                patch.object(api, "analyze_espn_fixture", return_value=analysis),
+            ):
+                response = api.refresh_matches()
+                history = api.get_match_history()
+
+        self.assertEqual(response["count"], 1)
+        self.assertEqual(history["count"], 1)
+        self.assertEqual(history["matches"][0]["bet"], "1N2 domicile")
+
     def test_refresh_saves_analyzed_upcoming_matches(self):
         tomorrow = (date.today() + timedelta(days=1)).isoformat()
         fixture = {

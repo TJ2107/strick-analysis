@@ -1,7 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  analyzeFixture,
+  analyzeFixtures,
   filterUpcomingMatches,
+  mergeMatchHistory,
+  pastMatchProposals,
   uniqueMatches,
 } from "./football.js";
 import {
@@ -10,12 +12,44 @@ import {
 } from "./leagues.js";
 
 const CACHE_KEY = "matches-response";
+const HISTORY_KEY = "match-history";
 const LOCK_KEY = "refresh-lock";
 const REFRESH_LOCK_TTL_MS = 120_000;
+const MATCH_HISTORY_LIMIT = 500;
 const MAX_SUBREQUESTS_PER_REQUEST = 50;
 const CACHE_SUBREQUESTS_PER_REFRESH = 3;
 
 export class StrickApiCache extends DurableObject {
+  async archiveExpiredMatches() {
+    return this.ctx.storage.transaction(async (transaction) => {
+      const cached = await transaction.get(CACHE_KEY);
+      const history = await transaction.get(HISTORY_KEY) ?? [];
+      if (!cached || !Array.isArray(cached.matches)) {
+        return history;
+      }
+
+      const expired = pastMatchProposals(cached.matches);
+      const upcoming = filterUpcomingMatches(cached.matches);
+      if (expired.length === 0 && upcoming.length === cached.matches.length) {
+        return history;
+      }
+
+      const updatedHistory = expired.length
+        ? mergeMatchHistory(history, expired, MATCH_HISTORY_LIMIT)
+        : history;
+      const updatedCache = {
+        ...cached,
+        matches: upcoming,
+        count: upcoming.length,
+      };
+      await transaction.put(CACHE_KEY, updatedCache);
+      if (expired.length > 0) {
+        await transaction.put(HISTORY_KEY, updatedHistory);
+      }
+      return updatedHistory;
+    });
+  }
+
   async fetch(request) {
     const { pathname } = new URL(request.url);
 
@@ -28,7 +62,13 @@ export class StrickApiCache extends DurableObject {
       });
     }
 
+    if (request.method === "GET" && pathname === "/history") {
+      const matches = await this.archiveExpiredMatches();
+      return Response.json({ matches: [...matches].reverse(), count: matches.length });
+    }
+
     if (request.method === "POST" && pathname === "/lock") {
+      await this.archiveExpiredMatches();
       const acquired = await this.ctx.storage.transaction(async (transaction) => {
         const lockedAt = await transaction.get(LOCK_KEY);
         if (lockedAt && Date.now() - lockedAt < REFRESH_LOCK_TTL_MS) {
@@ -128,8 +168,7 @@ async function refreshMatches(env) {
     return null;
   }
 
-  const analyzedMatches = upcomingMatches
-    .map(analyzeFixture);
+  const analyzedMatches = analyzeFixtures(upcomingMatches);
 
   return {
     matches: analyzedMatches,
@@ -155,6 +194,10 @@ export default {
         matches,
         count: matches.length,
       });
+    }
+
+    if (pathname === "/api/matches/history" && request.method === "GET") {
+      return cacheRequest(env, "/history");
     }
 
     if (pathname === "/api/matches/refresh" && request.method === "POST") {

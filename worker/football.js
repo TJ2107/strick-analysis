@@ -46,6 +46,11 @@ const NON_UPCOMING_STATUSES = new Set([
   "POSTPONED",
   "SUSPENDED",
 ]);
+const NON_ARCHIVABLE_STATUSES = new Set([
+  "CANCELLED",
+  "CANCELED",
+  "POSTPONED",
+]);
 
 function round(value, digits = 2) {
   const scale = 10 ** digits;
@@ -156,6 +161,26 @@ export function filterUpcomingMatches(matches, now = Date.now()) {
       !NON_UPCOMING_STATUSES.has(status)
     );
   });
+}
+
+export function pastMatchProposals(matches, now = Date.now()) {
+  return matches.filter((match) => {
+    const status = String(match.status ?? "").toUpperCase().replaceAll(" ", "_");
+    const kickoff = parseKickoff(match);
+    return (
+      kickoff !== null &&
+      kickoff <= now &&
+      !NON_ARCHIVABLE_STATUSES.has(status)
+    );
+  });
+}
+
+export function mergeMatchHistory(history, matches, limit = 500) {
+  return uniqueMatches([...history, ...matches])
+    .sort((first, second) =>
+      (parseKickoff(first) ?? 0) - (parseKickoff(second) ?? 0),
+    )
+    .slice(-limit);
 }
 
 function poissonDistribution(expectedGoals) {
@@ -323,6 +348,10 @@ export function analyzeFixture(match, model = TRAINED_MODEL) {
     time_factor: timeFactor,
     analysis_status: "ESPN_HYBRID_ML_POISSON",
   };
+}
+
+export function analyzeFixtures(matches) {
+  return matches.map((match) => analyzeFixture(match));
 }
 
 export function utcDateKey(date, offsetDays = 0) {

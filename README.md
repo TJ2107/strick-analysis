@@ -96,10 +96,10 @@ python main.py
 
 ### Tableau de bord Web (React + FastAPI)
 
-Le tableau de bord Web affiche uniquement les matchs à venir. En local, l'API
-Python utilise le même modèle hybride ESPN exporté que le Worker Cloudflare;
-générez d'abord `worker/trained-model.js` avec le script d'entraînement décrit
-plus bas.
+Le tableau de bord Web affiche les matchs à venir et conserve un historique des
+pronostics après leur coup d'envoi. En local, l'API Python utilise le même modèle
+hybride ESPN exporté que le Worker Cloudflare; générez d'abord
+`worker/trained-model.js` avec le script d'entraînement décrit plus bas.
 
 1. Installer les dépendances Python et lancer l'API depuis la racine du projet :
 
@@ -124,6 +124,13 @@ En local, l'API est disponible sur `http://127.0.0.1:8000` et sa documentation
 interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
 production, le Worker Cloudflare sert l'interface et expose les routes `/api`
 sur la même origine, sans serveur Python séparé.
+
+L'historique est accessible via `GET /api/matches/history`. En local, les
+propositions archivées sont enregistrées à côté du CSV des matchs dans un fichier
+`.history.csv`; sur Cloudflare, elles sont conservées dans le Durable Object.
+Jusqu'aux 500 propositions les plus récentes sont gardées. L'archive commence
+lorsque cette version est activée et contient les pronostics calculés avant le
+coup d'envoi, sans résultat final ajouté.
 
 #### Déploiement complet sur Cloudflare
 
