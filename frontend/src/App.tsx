@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
 import { buildCompetitionOptions } from './league-options'
+import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
 import { createAnalysisCardFiles, formatAnalysisShareText } from './share-analysis'
 import './App.css'
 
@@ -112,10 +113,46 @@ interface ResultSync {
   pending: number
 }
 
+interface FailedCompetitionCoverage {
+  league_id: string
+  attempted_requests: number
+  failed_requests: number
+  error_summaries: string[]
+  status: 'partial' | 'unavailable' | 'not_attempted'
+}
+
+interface SourceCoverage {
+  status: 'complete' | 'partial'
+  competitions_requested: number
+  competitions_with_data: number
+  competitions_with_fixtures: number
+  competitions_complete: number
+  competitions_partial: number
+  competitions_unavailable: number
+  scoreboard_requests_attempted: number
+  scoreboard_requests_failed: number
+  failed_competitions: FailedCompetitionCoverage[]
+}
+
 interface MatchResponse {
   matches: Match[]
   count: number
   last_updated: string | null
+  source_coverage?: SourceCoverage | null
+}
+
+interface ApiHealthResponse {
+  status: 'ok'
+  last_updated: string | null
+  data_age_seconds: number | null
+  matches_count: number
+  source_coverage: SourceCoverage | null
+  model: {
+    version: string
+    training_seasons: number[]
+    data_through: string | null
+    training_matches: number
+  }
 }
 
 interface MatchHistoryResponse {
@@ -150,7 +187,15 @@ interface ModelTrainingStatus {
   model_version: string | null
   data_through: string | null
   training_matches: number | null
+  data_collection?: TrainingDataCollection | null
   message: string
+}
+
+interface TrainingDataCollection {
+  calendar_years: number[]
+  refreshed_calendar_years: number[]
+  training_seasons: number[]
+  failed_scoreboards: number
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
@@ -158,13 +203,78 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '
 function isModelTrainingStatus(value: unknown): value is ModelTrainingStatus {
   if (typeof value !== 'object' || value === null) return false
   const status = value as Partial<ModelTrainingStatus>
+  const collection = status.data_collection
+  const validCollection = collection === undefined
+    || collection === null
+    || (
+      typeof collection === 'object'
+      && Array.isArray(collection.calendar_years)
+      && collection.calendar_years.every(Number.isInteger)
+      && Array.isArray(collection.refreshed_calendar_years)
+      && collection.refreshed_calendar_years.every(Number.isInteger)
+      && Array.isArray(collection.training_seasons)
+      && collection.training_seasons.every(Number.isInteger)
+      && typeof collection.failed_scoreboards === 'number'
+    )
   return (
     (status.status === 'never' || status.status === 'success' || status.status === 'failure')
     && (status.completed_at === null || typeof status.completed_at === 'string')
     && (status.model_version === null || typeof status.model_version === 'string')
     && (status.data_through === null || typeof status.data_through === 'string')
     && (status.training_matches === null || typeof status.training_matches === 'number')
+    && validCollection
     && typeof status.message === 'string'
+  )
+}
+
+function isSourceCoverage(value: unknown): value is SourceCoverage {
+  if (typeof value !== 'object' || value === null) return false
+  const coverage = value as Partial<SourceCoverage>
+  return (
+    (coverage.status === 'complete' || coverage.status === 'partial')
+    && typeof coverage.competitions_requested === 'number'
+    && typeof coverage.competitions_with_data === 'number'
+    && typeof coverage.competitions_with_fixtures === 'number'
+    && typeof coverage.competitions_complete === 'number'
+    && typeof coverage.competitions_partial === 'number'
+    && typeof coverage.competitions_unavailable === 'number'
+    && typeof coverage.scoreboard_requests_attempted === 'number'
+    && typeof coverage.scoreboard_requests_failed === 'number'
+    && Array.isArray(coverage.failed_competitions)
+    && coverage.failed_competitions.every((competition) =>
+      typeof competition.league_id === 'string'
+      && typeof competition.attempted_requests === 'number'
+      && typeof competition.failed_requests === 'number'
+      && Array.isArray(competition.error_summaries)
+      && competition.error_summaries.every((summary) => typeof summary === 'string')
+      && (
+        competition.status === 'partial'
+        || competition.status === 'unavailable'
+        || competition.status === 'not_attempted'
+      ),
+    )
+  )
+}
+
+function isApiHealthResponse(value: unknown): value is ApiHealthResponse {
+  if (typeof value !== 'object' || value === null) return false
+  const health = value as Partial<ApiHealthResponse>
+  return (
+    health.status === 'ok'
+    && (health.last_updated === null || typeof health.last_updated === 'string')
+    && (health.data_age_seconds === null || typeof health.data_age_seconds === 'number')
+    && typeof health.matches_count === 'number'
+    && typeof health.model === 'object'
+    && health.model !== null
+    && typeof health.model.version === 'string'
+    && Array.isArray(health.model.training_seasons)
+    && health.model.training_seasons.every(Number.isInteger)
+    && (health.model.data_through === null || typeof health.model.data_through === 'string')
+    && typeof health.model.training_matches === 'number'
+    && (
+      health.source_coverage === null
+      || isSourceCoverage(health.source_coverage)
+    )
   )
 }
 
@@ -178,6 +288,18 @@ async function fetchModelTrainingStatus(): Promise<ModelTrainingStatus> {
   const payload: unknown = await response.json()
   if (!isModelTrainingStatus(payload)) {
     throw new Error('Le statut du dernier entraînement est invalide.')
+  }
+  return payload
+}
+
+async function fetchApiHealth(): Promise<ApiHealthResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/health`, { cache: 'no-store' })
+  if (!response.ok) {
+    throw new Error('Impossible de vérifier l’état de l’API.')
+  }
+  const payload: unknown = await response.json()
+  if (!isApiHealthResponse(payload)) {
+    throw new Error('Le statut de l’API est invalide.')
   }
   return payload
 }
@@ -321,14 +443,26 @@ function kickoff(match: Match) {
 function updatedLabel(value: string | null) {
   if (!value) return 'Pas encore actualisé'
   const date = new Date(value)
-  return `Mis à jour à ${new Intl.DateTimeFormat('fr-FR', {
+  if (Number.isNaN(date.getTime())) return 'Date de synchronisation inconnue'
+  return `Mis à jour le ${new Intl.DateTimeFormat('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date)} à ${new Intl.DateTimeFormat('fr-FR', {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)}`
 }
 
+function competitionName(leagueId: string) {
+  return ESPN_LEAGUE_CATALOG.find((league) => league.id === leagueId)?.name ?? leagueId
+}
+
 function App() {
   const [matches, setMatches] = useState<Match[]>([])
+  const [sourceCoverage, setSourceCoverage] = useState<SourceCoverage | null>(null)
+  const [apiHealth, setApiHealth] = useState<ApiHealthResponse | null>(null)
+  const [apiHealthError, setApiHealthError] = useState('')
   const [historyMatches, setHistoryMatches] = useState<Match[]>([])
   const [historyMetrics, setHistoryMetrics] = useState<PredictionMetrics | null>(null)
   const [resultSync, setResultSync] = useState<ResultSync | null>(null)
@@ -356,6 +490,20 @@ function App() {
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+
+  async function loadApiHealth() {
+    try {
+      setApiHealth(await fetchApiHealth())
+      setApiHealthError('')
+    } catch (healthError) {
+      setApiHealth(null)
+      setApiHealthError(
+        healthError instanceof Error
+          ? healthError.message
+          : 'Impossible de vérifier l’état de l’API.',
+      )
+    }
+  }
 
   async function loadHistory() {
     setHistoryLoading(true)
@@ -386,6 +534,8 @@ function App() {
       const result = await fetchMatches(refresh)
       setMatches(result.matches)
       setLastUpdated(result.last_updated)
+      setSourceCoverage(result.source_coverage ?? null)
+      void loadApiHealth()
       if (refresh) await loadHistory()
     } catch (requestError) {
       setError(
@@ -622,6 +772,7 @@ function App() {
         if (active) {
           setMatches(result.matches)
           setLastUpdated(result.last_updated)
+          setSourceCoverage(result.source_coverage ?? null)
         }
       })
       .catch((requestError: unknown) => {
@@ -643,6 +794,41 @@ function App() {
   }, [])
 
   useEffect(() => {
+    let active = true
+    let requestPending = false
+
+    const updateHealth = async () => {
+      if (requestPending) return
+      requestPending = true
+      try {
+        const health = await fetchApiHealth()
+        if (active) {
+          setApiHealth(health)
+          setApiHealthError('')
+        }
+      } catch (healthError) {
+        if (active) {
+          setApiHealth(null)
+          setApiHealthError(
+            healthError instanceof Error
+              ? healthError.message
+              : 'Impossible de vérifier l’état de l’API.',
+          )
+        }
+      } finally {
+        requestPending = false
+      }
+    }
+
+    void updateHealth()
+    const interval = window.setInterval(() => void updateHealth(), 60_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [])
+
+  useEffect(() => {
     const updateTodayKey = () => {
       const currentKey = getLocalDateKey(new Date())
       setTodayKey((previousKey) => previousKey === currentKey ? previousKey : currentKey)
@@ -653,6 +839,9 @@ function App() {
   }, [])
 
   const competitions = useMemo(() => buildCompetitionOptions(matches), [matches])
+  const competitionsWithMatches = new Set(
+    matches.map((match) => match.league_id || match.league),
+  ).size
 
   const filteredMatches = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr')
@@ -687,6 +876,25 @@ function App() {
       matches.length
     : 0
   const primaryHistoryMetrics = historyMetrics?.models[0] ?? null
+  const currentSourceCoverage = apiHealth?.source_coverage ?? sourceCoverage ?? null
+  const connectionLabel = !isOnline
+    ? 'Hors ligne'
+    : apiHealthError
+      ? 'API indisponible'
+      : error
+        ? 'Calendrier indisponible'
+        : historyError
+          ? 'Archive indisponible'
+          : !apiHealth
+            ? 'Vérification API…'
+            : currentSourceCoverage?.status === 'partial'
+              ? 'API connectée · ESPN partiel'
+              : 'API connectée'
+  const connectionClass = !isOnline || apiHealthError
+    ? 'offline'
+    : error || historyError || currentSourceCoverage?.status === 'partial'
+      ? 'degraded'
+      : ''
 
   return (
     <div className="app-shell">
@@ -734,9 +942,13 @@ function App() {
             <strong>Vue d’ensemble</strong>
           </div>
           <div className="topbar-actions">
-            <span className={`connection ${error || !isOnline ? 'offline' : ''}`}>
+            <span
+              className={`connection ${connectionClass}`}
+              title={apiHealthError || connectionLabel}
+              aria-label={apiHealthError || connectionLabel}
+            >
               <span className="connection-dot" />
-              {error ? 'API indisponible' : isOnline ? 'API connectée' : 'Hors ligne'}
+              {connectionLabel}
             </span>
             {installPrompt && (
               <button className="install-button" type="button" onClick={installApp}>
@@ -778,6 +990,22 @@ function App() {
                       : ''}
                   </small>
                 )}
+                {trainingStatus.status !== 'never' && trainingStatus.data_collection && (
+                  <small>
+                    Saisons {trainingStatus.status === 'success' ? 'apprises' : 'demandées'} :{' '}
+                    {trainingStatus.data_collection.training_seasons.join(', ') || 'inconnues'}
+                    {' · Calendriers rafraîchis : '}
+                    {trainingStatus.data_collection.refreshed_calendar_years.join(', ') || 'aucun'}
+                    {' · '}
+                    {trainingStatus.data_collection.failed_scoreboards} échec(s) ESPN
+                  </small>
+                )}
+                {trainingStatus.status === 'success'
+                  && (trainingStatus.data_collection?.failed_scoreboards ?? 0) > 0 && (
+                    <small className="training-data-warning">
+                      Entraînement terminé avec une couverture ESPN partielle ; vérifiez le rapport Actions.
+                    </small>
+                  )}
               </div>
               {notificationPermission === 'default' && (
                 <button
@@ -859,7 +1087,9 @@ function App() {
                 <span>COMPÉTITIONS</span>
                 <span className="stat-symbol">◈</span>
               </div>
-              <div className="stat-value">{loading ? '—' : competitions.length.toString().padStart(2, '0')}</div>
+              <div className="stat-value">
+                {loading ? '—' : competitionsWithMatches.toString().padStart(2, '0')}
+              </div>
               <div className="stat-caption">Avec matchs à venir</div>
             </article>
             <article className="stat-card">
@@ -894,6 +1124,78 @@ function App() {
                 <span>{filteredMatches.length.toString().padStart(2, '0')}</span>
                 <span>RENCONTRES</span>
               </div>
+            </div>
+
+            <div
+              className={`source-coverage ${currentSourceCoverage?.status ?? 'unknown'}`}
+              role="status"
+            >
+              <div className="source-coverage-copy">
+                <span className="source-coverage-title">COUVERTURE DES CALENDRIERS ESPN</span>
+                {currentSourceCoverage ? (
+                  <>
+                    <p>
+                      {currentSourceCoverage.competitions_with_data} /{' '}
+                      {currentSourceCoverage.competitions_requested} compétitions joignables
+                      {' · '}
+                      {currentSourceCoverage.competitions_with_fixtures} avec matchs à venir
+                      {' · '}
+                      {currentSourceCoverage.scoreboard_requests_attempted
+                        - currentSourceCoverage.scoreboard_requests_failed}
+                      /{currentSourceCoverage.scoreboard_requests_attempted} calendriers chargés
+                    </p>
+                    {currentSourceCoverage.status === 'partial' && (
+                      <details className="source-coverage-details">
+                        <summary>
+                          {currentSourceCoverage.scoreboard_requests_failed} requête(s) échouée(s)
+                          {' · '}
+                          {currentSourceCoverage.failed_competitions.length} compétition(s) concernée(s)
+                        </summary>
+                        <ul>
+                          {currentSourceCoverage.failed_competitions.map((competition) => (
+                            <li key={competition.league_id}>
+                              {competitionName(competition.league_id)}
+                              {' · '}
+                              {competition.status === 'partial'
+                                ? `${competition.failed_requests}/${competition.attempted_requests} calendriers en échec`
+                                : competition.status === 'unavailable'
+                                  ? 'calendriers indisponibles'
+                                  : 'non interrogée'}
+                              {competition.error_summaries.length > 0
+                                ? ` · ${competition.error_summaries.join('; ')}`
+                                : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </>
+                ) : (
+                  <p>
+                    Couverture détaillée indisponible pour ces données.
+                    {' '}{updatedLabel(apiHealth?.last_updated ?? lastUpdated)}.
+                  </p>
+                )}
+                {apiHealth && (
+                  <p>
+                    Modèle actif : {apiHealth.model.version}
+                    {' · saisons '}
+                    {apiHealth.model.training_seasons.join(', ') || 'inconnues'}
+                    {' · données jusqu’au '}
+                    {coverageDate(apiHealth.model.data_through)}
+                    {' · '}
+                    {apiHealth.model.training_matches.toLocaleString('fr-FR')}
+                    {' matchs d’entraînement'}
+                  </p>
+                )}
+              </div>
+              {currentSourceCoverage && (
+                <span className="source-coverage-state">
+                  {currentSourceCoverage.status === 'partial'
+                    ? 'Données partielles'
+                    : 'Toutes les requêtes ont répondu'}
+                </span>
+              )}
             </div>
 
             <div className="period-toolbar">

@@ -61,7 +61,10 @@ FALLBACK_AWAY_GOALS = 1.15
 INITIAL_ELO_RATING = 1500.0
 ELO_K_FACTOR = 20.0
 ELO_HOME_ADVANTAGE = 65.0
-TRAINING_SEASONS = (2023, 2024, 2025)
+TRAINING_START_SEASON = 2023
+TRAINING_SEASONS = tuple(
+    range(TRAINING_START_SEASON, datetime.now(timezone.utc).year + 1)
+)
 STAT_FIELDS = {
     "possession": ("possessionPct", "possession"),
     "shots_on_target": ("shotsOnTarget",),
@@ -234,6 +237,7 @@ def collect_matches(
     calendar_years: range,
     max_workers: int,
     refresh_cache: bool,
+    refresh_calendar_years: set[int] | frozenset[int] = frozenset(),
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     jobs = [
         (league_id, year)
@@ -245,7 +249,12 @@ def collect_matches(
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {
-            executor.submit(_fetch_scoreboard, league_id, year, refresh_cache): (league_id, year)
+            executor.submit(
+                _fetch_scoreboard,
+                league_id,
+                year,
+                refresh_cache or year in refresh_calendar_years,
+            ): (league_id, year)
             for league_id, year in jobs
         }
         for completed, future in enumerate(as_completed(futures), start=1):
@@ -875,6 +884,11 @@ def main() -> None:
     parser.add_argument("--max-workers", type=int, default=6)
     parser.add_argument("--refresh-cache", action="store_true")
     parser.add_argument(
+        "--no-refresh-recent-years",
+        action="store_true",
+        help="Reuse cached scoreboards for the current and previous calendar year.",
+    )
+    parser.add_argument(
         "--seasons",
         default=",".join(map(str, TRAINING_SEASONS)),
         help="Comma-separated ESPN season years used for training.",
@@ -889,6 +903,11 @@ def main() -> None:
 
     current_year = datetime.now(timezone.utc).year
     calendar_years = range(min(training_seasons) - 1, current_year + 1)
+    refresh_calendar_years = (
+        frozenset()
+        if args.no_refresh_recent_years
+        else frozenset((current_year - 1, current_year))
+    )
     league_ids = _read_catalog()
     logging.info(
         "Collecting %s ESPN competitions for calendar years %s-%s; training seasons: %s",
@@ -897,11 +916,16 @@ def main() -> None:
         calendar_years.stop - 1,
         training_seasons,
     )
+    logging.info(
+        "Refreshing ESPN scoreboards for calendar years: %s",
+        sorted(calendar_years) if args.refresh_cache else sorted(refresh_calendar_years),
+    )
     matches, errors = collect_matches(
         league_ids,
         calendar_years,
         args.max_workers,
         args.refresh_cache,
+        refresh_calendar_years,
     )
     match_counts_by_season: defaultdict[str, int] = defaultdict(int)
     match_counts_by_league: defaultdict[str, int] = defaultdict(int)
@@ -921,6 +945,11 @@ def main() -> None:
                 "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "catalog_competitions": len(league_ids),
                 "calendar_years": list(calendar_years),
+                "refreshed_calendar_years": (
+                    list(calendar_years)
+                    if args.refresh_cache
+                    else sorted(refresh_calendar_years.intersection(calendar_years))
+                ),
                 "training_seasons": list(training_seasons),
                 "completed_matches": len(matches),
                 "completed_matches_by_season": dict(sorted(match_counts_by_season.items())),

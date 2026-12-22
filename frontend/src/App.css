@@ -223,6 +223,11 @@
   box-shadow: 0 0 9px rgba(251, 142, 118, 0.6);
 }
 
+.connection.degraded .connection-dot {
+  background: #f0c36a;
+  box-shadow: 0 0 9px rgba(240, 195, 106, 0.55);
+}
+
 .refresh-button {
   display: inline-flex;
   min-height: 35px;
@@ -293,6 +298,10 @@
   border-color: rgba(251, 142, 118, 0.25);
   background: rgba(251, 142, 118, 0.07);
   color: #ffc0ad;
+}
+
+.training-status .training-data-warning {
+  color: #e8c77d;
 }
 
 .training-status-copy {
@@ -708,6 +717,77 @@
   margin: 0;
   color: #7c8986;
   font-size: 11px;
+}
+
+.source-coverage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 17px;
+  padding: 13px 15px;
+  border: 1px solid rgba(118, 227, 202, 0.14);
+  border-radius: 8px;
+  background: rgba(17, 26, 27, 0.72);
+}
+
+.source-coverage.partial {
+  border-color: rgba(240, 195, 106, 0.32);
+  background: rgba(57, 43, 21, 0.22);
+}
+
+.source-coverage.unknown {
+  border-color: rgba(118, 227, 202, 0.1);
+}
+
+.source-coverage-copy {
+  min-width: 0;
+}
+
+.source-coverage-title {
+  color: #83b9a7;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.source-coverage p {
+  margin: 6px 0 0;
+  color: #aab9b4;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.source-coverage-details {
+  margin-top: 7px;
+  color: #e8c77d;
+  font-size: 10px;
+}
+
+.source-coverage-details summary {
+  cursor: pointer;
+}
+
+.source-coverage-details ul {
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  margin: 7px 0 0;
+  padding-left: 17px;
+  overflow: auto;
+  color: #b7c0ba;
+}
+
+.source-coverage-state {
+  flex: 0 0 auto;
+  color: #83b9a7;
+  font-family: var(--mono);
+  font-size: 8px;
+  text-align: right;
+}
+
+.source-coverage.partial .source-coverage-state {
+  color: #e8c77d;
 }
 
 .history-evaluation {
@@ -2100,6 +2180,16 @@
 
   .matches-section {
     padding-top: 31px;
+  }
+
+  .source-coverage {
+    flex-direction: column;
+    gap: 7px;
+    padding: 11px 12px;
+  }
+
+  .source-coverage-state {
+    text-align: left;
   }
 
   .period-toolbar {

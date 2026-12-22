@@ -1,6 +1,15 @@
 import { getConfederation } from "./leagues.js";
 import { TRAINED_MODEL } from "./trained-model.js";
 
+export function getModelMetadata() {
+  return {
+    version: TRAINED_MODEL.version,
+    training_seasons: TRAINED_MODEL.training_seasons,
+    data_through: TRAINED_MODEL.data_through,
+    training_matches: TRAINED_MODEL.training_matches,
+  };
+}
+
 export const LEAGUE_NAMES = {
   "eng.1": "Premier League",
   "esp.1": "La Liga",

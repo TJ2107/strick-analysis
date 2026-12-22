@@ -6,6 +6,7 @@ import {
 import { isEspnLeagueId } from "./leagues.js";
 
 const DAYS_AHEAD_INCLUSIVE = 7;
+export const SCOREBOARDS_PER_COMPETITION = DAYS_AHEAD_INCLUSIVE + 1;
 const MAX_CONCURRENT_FETCHES = 6;
 const MAX_SCOREBOARD_REQUESTS = 48;
 
@@ -24,7 +25,7 @@ export async function fetchScheduleGroup(
   ) {
     throw new Error("leagues must contain valid ESPN league identifiers.");
   }
-  if (leagueIds.length * (DAYS_AHEAD_INCLUSIVE + 1) > MAX_SCOREBOARD_REQUESTS) {
+  if (leagueIds.length * SCOREBOARDS_PER_COMPETITION > MAX_SCOREBOARD_REQUESTS) {
     throw new Error(
       `This service group exceeds the ${MAX_SCOREBOARD_REQUESTS}-request Free-plan budget.`,
     );
@@ -37,7 +38,17 @@ export async function fetchScheduleGroup(
     })),
   );
   const matches = [];
-  const errors = [];
+  const competitionCoverage = new Map(leagueIds.map((leagueId) => [
+    leagueId,
+    {
+      league_id: leagueId,
+      attempted_requests: 0,
+      failed_requests: 0,
+      fixtures: 0,
+      error_summaries: [],
+    },
+  ]));
+  let failedRequests = 0;
 
   for (let offset = 0; offset < requests.length; offset += MAX_CONCURRENT_FETCHES) {
     const batch = requests.slice(offset, offset + MAX_CONCURRENT_FETCHES);
@@ -76,22 +87,29 @@ export async function fetchScheduleGroup(
     }));
 
     for (const result of results) {
+      const coverage = competitionCoverage.get(result.leagueId);
+      coverage.attempted_requests += 1;
       if (result.error) {
-        errors.push({ league: result.leagueId, detail: result.error });
+        coverage.failed_requests += 1;
+        failedRequests += 1;
+        if (
+          coverage.error_summaries.length < 2
+          && !coverage.error_summaries.includes(result.error)
+        ) {
+          coverage.error_summaries.push(result.error);
+        }
       } else {
+        coverage.fixtures += result.events.length;
         matches.push(...result.events);
       }
     }
   }
 
-  if (errors.length === requests.length) {
-    throw new Error(`All ${requests.length} ESPN scoreboard requests failed.`);
-  }
-
   return {
     matches: uniqueMatches(matches),
     attempted_requests: requests.length,
-    failed_requests: errors.length,
+    failed_requests: failedRequests,
+    competition_coverage: [...competitionCoverage.values()],
   };
 }
 

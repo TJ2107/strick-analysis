@@ -6,6 +6,7 @@ import {
   applyMatchResultUpdates,
   calculatePredictionMetrics,
   filterUpcomingMatches,
+  getModelMetadata,
   mergeMatchHistory,
   pastMatchProposals,
   parseUpcomingEvent,
@@ -15,6 +16,7 @@ import {
 } from "./football.js";
 import { TRAINED_MODEL } from "./trained-model.js";
 import { fetchScheduleGroup } from "./schedule-service.js";
+import { buildScheduleCoverage } from "./schedule-coverage.js";
 import {
   ESPN_LEAGUE_IDS,
   getConfederation,
@@ -350,6 +352,15 @@ test("produces bounded probabilities from the trained Poisson and ML model", () 
   );
 });
 
+test("exposes the active model metadata for runtime health checks", () => {
+  const metadata = getModelMetadata();
+
+  assert.equal(metadata.version, TRAINED_MODEL.version);
+  assert.deepEqual(metadata.training_seasons, TRAINED_MODEL.training_seasons);
+  assert.equal(metadata.data_through, TRAINED_MODEL.data_through);
+  assert.equal(metadata.training_matches, TRAINED_MODEL.training_matches);
+});
+
 test("analyzes every fixture without treating its array index as the model", () => {
   const fixtures = [
     parseUpcomingEvent(event(), "eng.1", now.getTime()),
@@ -421,6 +432,90 @@ test("requests at most 48 scoreboards per six-league service invocation", async 
   assert.equal(calls, 48);
   assert.equal(result.attempted_requests, 48);
   assert.equal(result.failed_requests, 0);
+  assert.equal(result.competition_coverage.length, 6);
+  assert.deepEqual(result.competition_coverage[0], {
+    league_id: ESPN_LEAGUE_IDS[0],
+    attempted_requests: 8,
+    failed_requests: 0,
+    fixtures: 0,
+    error_summaries: [],
+  });
+});
+
+test("reports partial ESPN schedule failures by competition", async () => {
+  let calls = 0;
+  const result = await fetchScheduleGroup(
+    "eng.1",
+    async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response(null, { status: 503 })
+        : Response.json({ events: [] });
+    },
+    now,
+  );
+
+  assert.equal(result.attempted_requests, 8);
+  assert.equal(result.failed_requests, 1);
+  assert.deepEqual(result.competition_coverage, [{
+    league_id: "eng.1",
+    attempted_requests: 8,
+    failed_requests: 1,
+    fixtures: 0,
+    error_summaries: ["ESPN returned HTTP 503."],
+  }]);
+});
+
+test("returns complete failure coverage when every ESPN scoreboard request fails", async () => {
+  const result = await fetchScheduleGroup(
+    "eng.1",
+    async () => new Response(null, { status: 503 }),
+    now,
+  );
+
+  assert.equal(result.attempted_requests, 8);
+  assert.equal(result.failed_requests, 8);
+  assert.deepEqual(result.competition_coverage, [{
+    league_id: "eng.1",
+    attempted_requests: 8,
+    failed_requests: 8,
+    fixtures: 0,
+    error_summaries: ["ESPN returned HTTP 503."],
+  }]);
+});
+
+test("summarizes complete, partial, unavailable, and fixture coverage", () => {
+  const coverage = buildScheduleCoverage(
+    ["eng.1", "esp.1", "fifa.world"],
+    [
+      { league_id: "eng.1", attempted_requests: 8, failed_requests: 0 },
+      {
+        league_id: "esp.1",
+        attempted_requests: 8,
+        failed_requests: 2,
+        error_summaries: ["ESPN returned HTTP 503."],
+      },
+      { league_id: "fifa.world", attempted_requests: 8, failed_requests: 8 },
+    ],
+    [{ league_id: "eng.1" }, { league_id: "eng.1" }],
+  );
+
+  assert.equal(coverage.status, "partial");
+  assert.equal(coverage.competitions_requested, 3);
+  assert.equal(coverage.competitions_with_data, 2);
+  assert.equal(coverage.competitions_with_fixtures, 1);
+  assert.equal(coverage.competitions_complete, 1);
+  assert.equal(coverage.competitions_partial, 1);
+  assert.equal(coverage.competitions_unavailable, 1);
+  assert.equal(coverage.scoreboard_requests_attempted, 24);
+  assert.equal(coverage.scoreboard_requests_failed, 10);
+  assert.deepEqual(
+    coverage.failed_competitions.map((competition) => competition.status),
+    ["partial", "unavailable"],
+  );
+  assert.deepEqual(coverage.failed_competitions[0].error_summaries, [
+    "ESPN returned HTTP 503.",
+  ]);
 });
 
 test("rejects league identifiers outside the verified ESPN catalog", async () => {

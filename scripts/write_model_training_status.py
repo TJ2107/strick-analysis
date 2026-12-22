@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_PATH = ROOT / "worker" / "trained-model.js"
 STATUS_PATH = ROOT / "frontend" / "public" / "model-training-status.json"
+REPORT_PATH = ROOT / "data" / "espn_history" / "collection-report.json"
 MODEL_PREFIX = "export const TRAINED_MODEL = "
 
 
@@ -24,9 +25,19 @@ def load_exported_model() -> dict[str, object]:
     return model
 
 
+def load_collection_report() -> dict[str, object] | None:
+    if not REPORT_PATH.exists():
+        return None
+    report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
+    if not isinstance(report, dict):
+        raise ValueError(f"ESPN collection report is not an object: {REPORT_PATH}")
+    return report
+
+
 def build_training_status(
     outcome: str,
     model: dict[str, object] | None = None,
+    collection_report: dict[str, object] | None = None,
 ) -> dict[str, object]:
     succeeded = outcome == "success"
     if succeeded and model is None:
@@ -42,12 +53,36 @@ def build_training_status(
     ):
         raise ValueError("The exported model is missing required status metadata.")
 
+    data_collection = None
+    if collection_report is not None:
+        failed_scoreboards = collection_report.get("failed_scoreboards", [])
+        if not isinstance(failed_scoreboards, list):
+            raise ValueError("The ESPN collection report has invalid scoreboard failures.")
+        data_collection = {
+            "calendar_years": collection_report.get("calendar_years", []),
+            "refreshed_calendar_years": collection_report.get(
+                "refreshed_calendar_years",
+                [],
+            ),
+            "training_seasons": (
+                model.get("training_seasons", [])
+                if succeeded and model
+                else collection_report.get("training_seasons", [])
+            ),
+            "failed_scoreboards": len(failed_scoreboards),
+            "completed_matches_by_season": collection_report.get(
+                "completed_matches_by_season",
+                {},
+            ),
+        }
+
     return {
         "status": "success" if succeeded else "failure",
         "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "model_version": version,
         "data_through": data_through,
         "training_matches": training_matches,
+        "data_collection": data_collection,
         "message": (
             "Entraînement terminé."
             if succeeded
@@ -72,7 +107,9 @@ def main() -> None:
     args = parser.parse_args()
 
     model = load_exported_model() if args.outcome == "success" else None
-    write_training_status(build_training_status(args.outcome, model))
+    write_training_status(
+        build_training_status(args.outcome, model, load_collection_report())
+    )
 
 
 if __name__ == "__main__":

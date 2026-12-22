@@ -125,6 +125,11 @@ interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
 production, le Worker Cloudflare sert l'interface et expose les routes `/api`
 sur la même origine, sans serveur Python séparé.
 
+`GET /api/health` vérifie le Worker et son cache, et renvoie la fraîcheur des
+données, la couverture du dernier relevé ESPN et les métadonnées du modèle actif.
+Il ne sonde pas ESPN en direct : les erreurs de sources sont celles du dernier
+rafraîchissement du calendrier.
+
 L'historique est accessible via `GET /api/matches/history`. En local, les
 propositions archivées sont enregistrées à côté du CSV des matchs dans un fichier
 `.history.csv`; sur Cloudflare, elles sont conservées dans le Durable Object.
@@ -217,6 +222,9 @@ Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
    | `strick-analysis-schedule-6` | `/worker/schedules/schedule-6` |
 
 6. Déployer d'abord les six Workers de calendrier, puis le Worker principal.
+   Après une modification de leur protocole, attendre la fin du déploiement des
+   six Workers avant de déployer le Worker principal; celui-ci signale tout
+   Worker de calendrier encore sur une ancienne version.
    Le script principal construit le frontend et déploie uniquement l'API; les
    projets de calendrier se déploient séparément à chaque push.
 
@@ -242,9 +250,11 @@ embarqué dans le Worker :
 .\.venv\Scripts\python.exe scripts\train_espn_model.py
 ```
 
-Le script entraîne le modèle sur les saisons ESPN 2023, 2024 et 2025, utilise
-2022 comme historique de démarrage et ajoute les matchs terminés de l'année
-courante uniquement pour actualiser les statistiques récentes des équipes.
+Le script entraîne le modèle sur les saisons ESPN de 2023 jusqu'à l'année UTC
+courante et utilise l'année précédente comme historique de démarrage. Il
+réactualise par défaut les tableaux ESPN des deux dernières années civiles afin
+que les résultats récents alimentent les statistiques et les cibles
+d'entraînement; les saisons plus anciennes réutilisent le cache.
 Les caractéristiques de chaque match d'entraînement ne contiennent que des
 rencontres antérieures; les matchs au même coup d'envoi ne s'influencent pas.
 Une période chronologique sert à régler le poids Poisson/ML et une dernière
@@ -263,8 +273,10 @@ du Worker à l'exécution.
 
 Le workflow GitHub Actions `.github/workflows/daily-model-training.yml` lance
 l'entraînement chaque jour à 00:00 UTC et peut aussi être démarré depuis l'onglet
-**Actions** avec **Run workflow**. Il réutilise le cache des calendriers ESPN,
-publie le nouveau modèle et un statut de réussite/échec sur la branche exécutée.
+**Actions** avec **Run workflow**. Il réutilise le cache historique, rafraîchit
+les calendriers des deux dernières années civiles et publie le modèle ainsi
+qu'un statut indiquant les saisons apprises, les années rafraîchies et les
+échecs de collecte ESPN.
 Sur `main`, ce push déclenche le déploiement Cloudflare Workers Builds si le dépôt
 est connecté comme décrit ci-dessus. La première exécution peut prendre plus de
 temps, car le cache ESPN doit être constitué.

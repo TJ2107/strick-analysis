@@ -1,10 +1,14 @@
 import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
 
 import numpy as np
 
 from modules.espn_model import analyze_espn_fixture, load_trained_model
 from scripts.train_espn_model import (
     FEATURE_NAMES,
+    TRAINING_SEASONS,
+    TRAINING_START_SEASON,
     TEAM_WINDOW,
     _event_to_match,
     _market_brier_score,
@@ -12,6 +16,7 @@ from scripts.train_espn_model import (
     _scoreboard_path,
     _select_blend_weights,
     build_training_data,
+    collect_matches,
 )
 
 
@@ -54,11 +59,43 @@ class EspnModelTests(unittest.TestCase):
     def test_exported_worker_model_is_loadable_by_the_local_api(self):
         model = load_trained_model()
 
-        self.assertEqual(model["training_seasons"], [2023, 2024, 2025])
+        self.assertEqual(model["training_seasons"][0], TRAINING_START_SEASON)
+        self.assertEqual(
+            model["training_seasons"],
+            sorted(set(model["training_seasons"])),
+        )
         self.assertGreater(model["training_matches"], 100)
         self.assertEqual(set(model["blend_weights"]), {"home", "away"})
         self.assertTrue(model["forests"]["home"])
         self.assertTrue(model["forests"]["away"])
+
+    def test_default_training_seasons_include_the_current_utc_season(self):
+        current_year = datetime.now(timezone.utc).year
+
+        self.assertEqual(TRAINING_SEASONS[0], TRAINING_START_SEASON)
+        self.assertEqual(TRAINING_SEASONS[-1], current_year)
+        self.assertEqual(
+            TRAINING_SEASONS,
+            tuple(range(TRAINING_START_SEASON, current_year + 1)),
+        )
+
+    def test_collection_refreshes_only_requested_recent_calendar_years(self):
+        refresh_flags = {}
+
+        def fake_fetch(league_id, calendar_year, refresh_cache):
+            refresh_flags[calendar_year] = refresh_cache
+            return league_id, calendar_year, [], None
+
+        with patch("scripts.train_espn_model._fetch_scoreboard", side_effect=fake_fetch):
+            collect_matches(
+                ["eng.1"],
+                range(2025, 2027),
+                max_workers=1,
+                refresh_cache=False,
+                refresh_calendar_years={2026},
+            )
+
+        self.assertEqual(refresh_flags, {2025: False, 2026: True})
 
     def test_extracts_finished_espn_scores_team_ids_and_match_statistics(self):
         event = {

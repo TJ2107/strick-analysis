@@ -4,6 +4,7 @@ import {
   analyzeFixtures,
   calculatePredictionMetrics,
   filterUpcomingMatches,
+  getModelMetadata,
   mergeMatchHistory,
   parseMatchResult,
   pastMatchProposals,
@@ -14,6 +15,8 @@ import {
   groupLeagueIds,
   isEspnLeagueId,
 } from "./leagues.js";
+import { buildScheduleCoverage } from "./schedule-coverage.js";
+import { SCOREBOARDS_PER_COMPETITION } from "./schedule-service.js";
 
 const CACHE_KEY = "matches-response";
 const HISTORY_KEY = "match-history";
@@ -156,9 +159,8 @@ async function refreshMatches(env) {
     throw new Error("The ESPN catalog exceeds the Workers Free-plan subrequest budget.");
   }
   const matches = [];
-  let successfulGroups = 0;
   let successfulRequests = 0;
-  let failedRequests = 0;
+  const competitionReports = [];
 
   for (let offset = 0; offset < scheduleGroups.length; offset += services.length) {
     const groupResponses = await Promise.all(
@@ -171,27 +173,55 @@ async function refreshMatches(env) {
           if (!response.ok) {
             const detail = await response.text();
             console.error(`Schedule worker failed (${response.status}): ${detail}`);
-            return null;
+            return {
+              matches: [],
+              attempted_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
+              failed_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
+              competition_coverage: leagueIds.map((league_id) => ({
+                league_id,
+                attempted_requests: SCOREBOARDS_PER_COMPETITION,
+                failed_requests: SCOREBOARDS_PER_COMPETITION,
+                error_summaries: [`Calendrier ESPN indisponible (HTTP ${response.status}).`],
+              })),
+            };
           }
-          return await response.json();
+          const result = await response.json();
+          if (!Array.isArray(result.competition_coverage)) {
+            throw new Error(
+              "Service de calendrier obsolète : redéployez-le pour activer le rapport de couverture.",
+            );
+          }
+          return result;
         } catch (error) {
           console.error("Could not call a schedule worker:", error);
-          return null;
+          return {
+            matches: [],
+            attempted_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
+            failed_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
+            competition_coverage: leagueIds.map((league_id) => ({
+              league_id,
+              attempted_requests: SCOREBOARDS_PER_COMPETITION,
+              failed_requests: SCOREBOARDS_PER_COMPETITION,
+              error_summaries: [
+                error instanceof Error
+                  ? error.message
+                  : "Impossible de joindre le service de calendrier ESPN.",
+              ],
+            })),
+          };
         }
       }),
     );
 
     for (const result of groupResponses) {
-      if (result) {
-        successfulGroups += 1;
-        successfulRequests += result.attempted_requests - result.failed_requests;
-        failedRequests += result.failed_requests;
-        matches.push(...result.matches);
-      }
+      const requestsSucceeded = result.attempted_requests - result.failed_requests;
+      successfulRequests += requestsSucceeded;
+      competitionReports.push(...result.competition_coverage);
+      matches.push(...result.matches);
     }
   }
 
-  if (successfulGroups === 0) {
+  if (successfulRequests === 0) {
     throw new Error("Tous les services de calendrier ESPN sont indisponibles.");
   }
 
@@ -199,19 +229,18 @@ async function refreshMatches(env) {
     .sort((first, second) =>
       Date.parse(first.kickoff_utc) - Date.parse(second.kickoff_utc),
     );
-  if (!upcomingMatches.length) {
-    if (failedRequests > 0 || successfulRequests === 0) {
-      throw new Error("ESPN returned incomplete schedule data and no upcoming fixtures.");
-    }
-    return null;
-  }
-
   const analyzedMatches = analyzeFixtures(upcomingMatches);
+  const sourceCoverage = buildScheduleCoverage(
+    ESPN_LEAGUE_IDS,
+    competitionReports,
+    analyzedMatches,
+  );
 
   return {
     matches: analyzedMatches,
     count: analyzedMatches.length,
     last_updated: new Date().toISOString(),
+    source_coverage: sourceCoverage,
   };
 }
 
@@ -337,7 +366,25 @@ export default {
     const { pathname } = new URL(request.url);
 
     if (pathname === "/api/health" && request.method === "GET") {
-      return Response.json({ status: "ok" });
+      const response = await cacheRequest(env, "/cache");
+      if (!response.ok) {
+        return Response.json(
+          { status: "unavailable" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      const cached = await response.json();
+      const updatedAt = Date.parse(cached.last_updated ?? "");
+      return Response.json({
+        status: "ok",
+        last_updated: cached.last_updated ?? null,
+        data_age_seconds: Number.isFinite(updatedAt)
+          ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000))
+          : null,
+        matches_count: filterUpcomingMatches(cached.matches ?? []).length,
+        source_coverage: cached.source_coverage ?? null,
+        model: getModelMetadata(),
+      }, { headers: { "Cache-Control": "no-store" } });
     }
 
     if (pathname === "/api/matches" && request.method === "GET") {

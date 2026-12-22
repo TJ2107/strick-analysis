@@ -4,5 +4,6 @@
   "model_version": null,
   "data_through": null,
   "training_matches": null,
+  "data_collection": null,
   "message": "Aucun entraînement automatique n’a encore été enregistré."
 }
