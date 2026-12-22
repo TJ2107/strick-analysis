@@ -143,11 +143,11 @@ interface MatchResponse {
 
 interface ApiHealthResponse {
   status: 'ok'
-  last_updated: string | null
-  data_age_seconds: number | null
-  matches_count: number
-  source_coverage: SourceCoverage | null
-  model: {
+  last_updated?: string | null
+  data_age_seconds?: number | null
+  matches_count?: number
+  source_coverage?: SourceCoverage | null
+  model?: {
     version: string
     training_seasons: number[]
     data_through: string | null
@@ -196,6 +196,7 @@ interface TrainingDataCollection {
   refreshed_calendar_years: number[]
   training_seasons: number[]
   failed_scoreboards: number
+  completed_matches_by_season: Record<string, number>
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
@@ -215,6 +216,9 @@ function isModelTrainingStatus(value: unknown): value is ModelTrainingStatus {
       && Array.isArray(collection.training_seasons)
       && collection.training_seasons.every(Number.isInteger)
       && typeof collection.failed_scoreboards === 'number'
+      && typeof collection.completed_matches_by_season === 'object'
+      && collection.completed_matches_by_season !== null
+      && Object.values(collection.completed_matches_by_season).every(Number.isInteger)
     )
   return (
     (status.status === 'never' || status.status === 'success' || status.status === 'failure')
@@ -259,22 +263,28 @@ function isSourceCoverage(value: unknown): value is SourceCoverage {
 function isApiHealthResponse(value: unknown): value is ApiHealthResponse {
   if (typeof value !== 'object' || value === null) return false
   const health = value as Partial<ApiHealthResponse>
+  const model = health.model
+  const validModel = model === undefined
+    || (
+      typeof model === 'object'
+      && model !== null
+      && typeof model.version === 'string'
+      && Array.isArray(model.training_seasons)
+      && model.training_seasons.every(Number.isInteger)
+      && (model.data_through === null || typeof model.data_through === 'string')
+      && typeof model.training_matches === 'number'
+    )
   return (
     health.status === 'ok'
-    && (health.last_updated === null || typeof health.last_updated === 'string')
-    && (health.data_age_seconds === null || typeof health.data_age_seconds === 'number')
-    && typeof health.matches_count === 'number'
-    && typeof health.model === 'object'
-    && health.model !== null
-    && typeof health.model.version === 'string'
-    && Array.isArray(health.model.training_seasons)
-    && health.model.training_seasons.every(Number.isInteger)
-    && (health.model.data_through === null || typeof health.model.data_through === 'string')
-    && typeof health.model.training_matches === 'number'
+    && (health.last_updated === undefined || health.last_updated === null || typeof health.last_updated === 'string')
+    && (health.data_age_seconds === undefined || health.data_age_seconds === null || typeof health.data_age_seconds === 'number')
+    && (health.matches_count === undefined || typeof health.matches_count === 'number')
     && (
-      health.source_coverage === null
+      health.source_coverage === undefined
+      || health.source_coverage === null
       || isSourceCoverage(health.source_coverage)
     )
+    && validModel
   )
 }
 
@@ -1000,6 +1010,15 @@ function App() {
                     {trainingStatus.data_collection.failed_scoreboards} échec(s) ESPN
                   </small>
                 )}
+                {trainingStatus.status !== 'never' && trainingStatus.data_collection && (
+                  <small>
+                    Matchs ESPN collectés par saison :{' '}
+                    {Object.entries(trainingStatus.data_collection.completed_matches_by_season)
+                      .sort(([first], [second]) => Number(first) - Number(second))
+                      .map(([season, count]) => `${season} : ${count.toLocaleString('fr-FR')}`)
+                      .join(' · ') || 'aucune donnée'}
+                  </small>
+                )}
                 {trainingStatus.status === 'success'
                   && (trainingStatus.data_collection?.failed_scoreboards ?? 0) > 0 && (
                     <small className="training-data-warning">
@@ -1176,7 +1195,7 @@ function App() {
                     {' '}{updatedLabel(apiHealth?.last_updated ?? lastUpdated)}.
                   </p>
                 )}
-                {apiHealth && (
+                {apiHealth?.model && (
                   <p>
                     Modèle actif : {apiHealth.model.version}
                     {' · saisons '}

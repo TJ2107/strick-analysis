@@ -28,6 +28,10 @@ class TrainingStatusTests(unittest.TestCase):
         self.assertEqual(status["data_collection"]["training_seasons"], [2023, 2024, 2025, 2026])
         self.assertEqual(status["data_collection"]["refreshed_calendar_years"], [2025, 2026])
         self.assertEqual(status["data_collection"]["failed_scoreboards"], 1)
+        self.assertEqual(
+            status["data_collection"]["completed_matches_by_season"],
+            {"2026": 12000},
+        )
         self.assertTrue(str(status["completed_at"]).endswith("+00:00"))
 
     def test_failure_status_does_not_claim_a_new_model(self):
