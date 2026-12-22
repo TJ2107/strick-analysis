@@ -7,6 +7,7 @@ import {
   uniqueMatches,
   utcDateKey,
 } from "./football.js";
+import { TRAINED_MODEL } from "./trained-model.js";
 import { fetchScheduleGroup } from "./schedule-service.js";
 import {
   ESPN_LEAGUE_IDS,
@@ -21,6 +22,8 @@ function event({
   date = "2026-12-22T18:30:00Z",
   state = "pre",
   completed = false,
+  homeTeamId = "home-1",
+  awayTeamId = "away-1",
 } = {}) {
   return {
     id,
@@ -32,12 +35,12 @@ function event({
         {
           homeAway: "away",
           form: "WDLWW",
-          team: { displayName: "Away Club" },
+          team: { id: awayTeamId, displayName: "Away Club" },
         },
         {
           homeAway: "home",
           form: "WWDWL",
-          team: { displayName: "Home Club" },
+          team: { id: homeTeamId, displayName: "Home Club" },
         },
       ],
     }],
@@ -49,6 +52,8 @@ test("parses ESPN fixtures with the actual home and away names", () => {
 
   assert.equal(match.home_team, "Home Club");
   assert.equal(match.away_team, "Away Club");
+  assert.equal(match.home_team_id, "home-1");
+  assert.equal(match.away_team_id, "away-1");
   assert.equal(match.match_date, "2026-12-22");
   assert.equal(match.match_time, "18:30");
   assert.equal(match.league_id, "eng.1");
@@ -107,15 +112,39 @@ test("deduplicates matches by ESPN event ID", () => {
   assert.equal(uniqueMatches(fixtures).length, 1);
 });
 
-test("produces bounded probabilities from recent form", () => {
+test("produces bounded probabilities from the trained Poisson and ML model", () => {
   const fixture = parseUpcomingEvent(event(), "eng.1", now.getTime());
   const result = analyzeFixture(fixture);
 
+  assert.ok(result.expected_home_goals > 0);
+  assert.ok(result.expected_away_goals > 0);
   assert.ok(result.prob_under_2_5 >= 0 && result.prob_under_2_5 <= 1);
   assert.ok(result.prob_over_2_5 >= 0 && result.prob_over_2_5 <= 1);
   assert.ok(result.prob_btts >= 0 && result.prob_btts <= 1);
+  assert.ok(result.prob_home_win >= 0 && result.prob_home_win <= 1);
+  assert.ok(result.prob_draw >= 0 && result.prob_draw <= 1);
+  assert.ok(result.prob_away_win >= 0 && result.prob_away_win <= 1);
   assert.equal(result.prob_under_2_5 + result.prob_over_2_5, 1);
-  assert.equal(result.analysis_status, "FORM_ESTIMATE");
+  assert.ok(Math.abs(
+    result.prob_home_win + result.prob_draw + result.prob_away_win - 1,
+  ) < 0.02);
+  assert.match(result.model_version, /^espn-hybrid-/);
+  assert.equal(result.analysis_status, "ESPN_HYBRID_ML_POISSON");
+});
+
+test("uses the exported ESPN team histories for known teams", () => {
+  const [homeTeamId, awayTeamId] = Object.keys(TRAINED_MODEL.teams);
+  const fixture = parseUpcomingEvent(
+    event({ homeTeamId, awayTeamId }),
+    "eng.1",
+    now.getTime(),
+  );
+  const result = analyzeFixture(fixture);
+
+  assert.equal(result.home_team_id, homeTeamId);
+  assert.equal(result.away_team_id, awayTeamId);
+  assert.ok(Number.isFinite(result.expected_home_goals));
+  assert.ok(Number.isFinite(result.expected_away_goals));
 });
 
 test("requests at most 48 scoreboards per six-league service invocation", async () => {

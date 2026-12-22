@@ -1,0 +1,855 @@
+"""Collect ESPN match history and export a compact Worker prediction model."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import math
+import re
+import statistics
+import tempfile
+import time
+from collections import Counter, defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import requests
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG_PATH = ROOT / "worker" / "espn-league-ids.js"
+CACHE_ROOT = ROOT / "data" / "espn_history" / "scoreboards"
+REPORT_PATH = ROOT / "data" / "espn_history" / "collection-report.json"
+MODEL_PATH = ROOT / "worker" / "trained-model.js"
+FEATURE_NAMES = (
+    "home_goals_for",
+    "home_goals_against",
+    "home_possession",
+    "home_shots_on_target",
+    "home_total_shots",
+    "home_fouls",
+    "away_goals_for",
+    "away_goals_against",
+    "away_possession",
+    "away_shots_on_target",
+    "away_total_shots",
+    "away_fouls",
+    "league_home_goals",
+    "league_away_goals",
+)
+TEAM_WINDOW = 5
+LEAGUE_WINDOW = 2000
+FALLBACK_HOME_GOALS = 1.45
+FALLBACK_AWAY_GOALS = 1.15
+TRAINING_SEASONS = (2023, 2024, 2025)
+STAT_FIELDS = {
+    "possession": ("possessionPct", "possession"),
+    "shots_on_target": ("shotsOnTarget",),
+    "total_shots": ("totalShots",),
+    "fouls": ("foulsCommitted", "fouls"),
+}
+FINAL_STATUSES = {"STATUS_FINAL", "STATUS_FULL_TIME", "STATUS_AFTER_EXTRA_TIME", "STATUS_AFTER_PENALTIES"}
+
+
+def _read_catalog() -> list[str]:
+    content = CATALOG_PATH.read_text(encoding="utf-8")
+    return list(dict.fromkeys(re.findall(r'"([a-z0-9._]+)"', content)))
+
+
+@lru_cache(maxsize=1)
+def _colliding_cache_slugs() -> frozenset[str]:
+    slugs = Counter(league_id.replace(".", "_") for league_id in _read_catalog())
+    return frozenset(slug for slug, count in slugs.items() if count > 1)
+
+
+def _parse_number(value: Any) -> float | None:
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        match = re.search(r"-?\d+(?:[.,]\d+)?", value.replace(",", "."))
+        if not match:
+            return None
+        number = float(match.group())
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _statistics(competitor: dict[str, Any]) -> dict[str, float | None]:
+    values = {
+        str(item.get("name", "")).lower(): _parse_number(
+            item.get("displayValue", item.get("value"))
+        )
+        for item in competitor.get("statistics", [])
+        if isinstance(item, dict)
+    }
+    return {
+        field: next(
+            (values[key.lower()] for key in aliases if values.get(key.lower()) is not None),
+            None,
+        )
+        for field, aliases in STAT_FIELDS.items()
+    }
+
+
+def _event_to_match(event: dict[str, Any], league_id: str) -> dict[str, Any] | None:
+    status = event.get("status", {}).get("type", {})
+    if not status.get("completed") and str(status.get("name", "")).upper() not in FINAL_STATUSES:
+        return None
+
+    try:
+        season_year = int(event.get("season", {}).get("year"))
+        kickoff = datetime.fromisoformat(
+            str(event.get("date", "")).replace("Z", "+00:00")
+        ).astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+    competitors = (event.get("competitions") or [{}])[0].get("competitors", [])
+    home = next((team for team in competitors if team.get("homeAway") == "home"), None)
+    away = next((team for team in competitors if team.get("homeAway") == "away"), None)
+    if home is None or away is None:
+        return None
+
+    home_goals = _parse_number(home.get("score"))
+    away_goals = _parse_number(away.get("score"))
+    if (
+        home_goals is None
+        or away_goals is None
+        or not home_goals.is_integer()
+        or not away_goals.is_integer()
+        or min(home_goals, away_goals) < 0
+        or max(home_goals, away_goals) > 20
+    ):
+        return None
+
+    home_team = home.get("team") or {}
+    away_team = away.get("team") or {}
+    return {
+        "event_id": str(event.get("id", "")),
+        "league_id": league_id,
+        "season_year": season_year,
+        "kickoff": kickoff.isoformat(),
+        "home_team_id": str(home_team.get("id", "")),
+        "away_team_id": str(away_team.get("id", "")),
+        "home_team": str(home_team.get("displayName", "")),
+        "away_team": str(away_team.get("displayName", "")),
+        "home_goals": int(home_goals),
+        "away_goals": int(away_goals),
+        "home_stats": _statistics(home),
+        "away_stats": _statistics(away),
+    }
+
+
+def _scoreboard_path(league_id: str, calendar_year: int) -> Path:
+    slug = league_id.replace(".", "_")
+    if slug in _colliding_cache_slugs():
+        digest = hashlib.sha256(league_id.encode("utf-8")).hexdigest()[:10]
+        slug = f"{slug}-{digest}"
+    return CACHE_ROOT / f"{slug}-{calendar_year}.json"
+
+
+def _fetch_scoreboard(
+    league_id: str,
+    calendar_year: int,
+    refresh_cache: bool,
+) -> tuple[str, int, list[dict[str, Any]], str | None]:
+    cache_path = _scoreboard_path(league_id, calendar_year)
+    if cache_path.exists() and not refresh_cache:
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            return league_id, calendar_year, cached.get("events", []), None
+        except (OSError, json.JSONDecodeError, AttributeError):
+            logging.warning("Ignoring invalid ESPN cache file %s", cache_path)
+
+    url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_id}/scoreboard"
+    last_error = "Unknown ESPN request error"
+    for attempt in range(4):
+        try:
+            response = requests.get(
+                url,
+                params={"dates": str(calendar_year), "limit": "1000"},
+                headers={"User-Agent": "StrickAnalysis/1.0 (ESPN history training)"},
+                timeout=(5, 25),
+            )
+            if response.status_code == 429 or response.status_code >= 500:
+                retry_after = _parse_number(response.headers.get("Retry-After"))
+                time.sleep(
+                    min(retry_after or (2**attempt), 15)
+                )
+                response.raise_for_status()
+            response.raise_for_status()
+            data = response.json()
+            events = data.get("events", [])
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                suffix=".tmp",
+                prefix="scoreboard-",
+                dir=cache_path.parent,
+                delete=False,
+            ) as temporary_file:
+                temporary_path = Path(temporary_file.name)
+                json.dump(data, temporary_file, separators=(",", ":"))
+            temporary_path.replace(cache_path)
+            return league_id, calendar_year, events, None
+        except (requests.RequestException, ValueError, OSError) as exc:
+            last_error = str(exc)
+            if attempt < 3:
+                time.sleep(2**attempt)
+    return league_id, calendar_year, [], last_error
+
+
+def collect_matches(
+    league_ids: list[str],
+    calendar_years: range,
+    max_workers: int,
+    refresh_cache: bool,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    jobs = [
+        (league_id, year)
+        for league_id in league_ids
+        for year in calendar_years
+    ]
+    events: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {
+            executor.submit(_fetch_scoreboard, league_id, year, refresh_cache): (league_id, year)
+            for league_id, year in jobs
+        }
+        for completed, future in enumerate(as_completed(futures), start=1):
+            league_id, year, scoreboard_events, error = future.result()
+            if error:
+                errors.append({"league_id": league_id, "calendar_year": year, "error": error})
+            else:
+                events.extend(
+                    match
+                    for event in scoreboard_events
+                    if (match := _event_to_match(event, league_id)) is not None
+                )
+            if completed % 50 == 0 or completed == len(jobs):
+                logging.info("ESPN scoreboards: %s/%s completed", completed, len(jobs))
+
+    unique_matches: dict[str, dict[str, Any]] = {}
+    for match in events:
+        event_id = match["event_id"]
+        if event_id:
+            unique_matches[event_id] = match
+    return list(unique_matches.values()), errors
+
+
+def _mean(values: list[float], fallback: float) -> float:
+    return statistics.fmean(values) if values else fallback
+
+
+def _team_features(
+    history: deque[dict[str, Any]],
+    venue: str,
+    league_home_goals: float,
+    league_away_goals: float,
+) -> list[float]:
+    fallback = (
+        [league_home_goals, league_away_goals, 50.0, 4.0, 12.0, 12.0]
+        if venue == "home"
+        else [league_away_goals, league_home_goals, 50.0, 3.8, 11.0, 13.0]
+    )
+    fields = ("goals_for", "goals_against", "possession", "shots_on_target", "total_shots", "fouls")
+    return [
+        _mean(
+            [float(match[field]) for match in history if match.get(field) is not None],
+            fallback[index],
+        )
+        for index, field in enumerate(fields)
+    ]
+
+
+def _league_averages(
+    history: deque[tuple[int, int]],
+) -> tuple[float, float]:
+    return (
+        _mean([float(home) for home, _ in history], FALLBACK_HOME_GOALS),
+        _mean([float(away) for _, away in history], FALLBACK_AWAY_GOALS),
+    )
+
+
+def _team_match_record(match: dict[str, Any], side: str) -> dict[str, Any]:
+    opponent = "away" if side == "home" else "home"
+    stats = match[f"{side}_stats"]
+    return {
+        "goals_for": match[f"{side}_goals"],
+        "goals_against": match[f"{opponent}_goals"],
+        "possession": stats.get("possession"),
+        "shots_on_target": stats.get("shots_on_target"),
+        "total_shots": stats.get("total_shots"),
+        "fouls": stats.get("fouls"),
+    }
+
+
+def build_training_data(
+    matches: list[dict[str, Any]],
+    training_seasons: tuple[int, ...] = TRAINING_SEASONS,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    ordered_matches = sorted(
+        matches,
+        key=lambda match: (match["kickoff"], match["event_id"]),
+    )
+    team_history: defaultdict[str, deque[dict[str, Any]]] = defaultdict(
+        lambda: deque(maxlen=TEAM_WINDOW)
+    )
+    league_history: defaultdict[str, deque[tuple[int, int]]] = defaultdict(
+        lambda: deque(maxlen=LEAGUE_WINDOW)
+    )
+    training_rows: list[dict[str, Any]] = []
+
+    offset = 0
+    while offset < len(ordered_matches):
+        kickoff = ordered_matches[offset]["kickoff"]
+        group_end = offset + 1
+        while group_end < len(ordered_matches) and ordered_matches[group_end]["kickoff"] == kickoff:
+            group_end += 1
+        same_kickoff = ordered_matches[offset:group_end]
+
+        for match in same_kickoff:
+            league_home, league_away = _league_averages(league_history[match["league_id"]])
+            home_features = _team_features(
+                team_history[match["home_team_id"]],
+                "home",
+                league_home,
+                league_away,
+            )
+            away_features = _team_features(
+                team_history[match["away_team_id"]],
+                "away",
+                league_home,
+                league_away,
+            )
+            if match["season_year"] in training_seasons:
+                training_rows.append({
+                    "event_id": match["event_id"],
+                    "league_id": match["league_id"],
+                    "kickoff": match["kickoff"],
+                    "features": home_features + away_features + [league_home, league_away],
+                    "targets": [match["home_goals"], match["away_goals"]],
+                })
+
+        for match in same_kickoff:
+            home_id = match["home_team_id"]
+            away_id = match["away_team_id"]
+            if home_id:
+                team_history[home_id].append(_team_match_record(match, "home"))
+            if away_id:
+                team_history[away_id].append(_team_match_record(match, "away"))
+            league_history[match["league_id"]].append(
+                (match["home_goals"], match["away_goals"])
+            )
+        offset = group_end
+
+    final_teams = {
+        team_id: {
+            "stats": [
+                round(value, 4)
+                for value in _team_features(
+                    history,
+                    "home",
+                    FALLBACK_HOME_GOALS,
+                    FALLBACK_AWAY_GOALS,
+                )
+            ],
+            "matches": len(history),
+        }
+        for team_id, history in team_history.items()
+        if team_id
+    }
+    final_leagues = {}
+    for league_id, history in league_history.items():
+        home_goals, away_goals = _league_averages(history)
+        final_leagues[league_id] = {
+            "home": round(home_goals, 4),
+            "away": round(away_goals, 4),
+            "matches": len(history),
+        }
+    return training_rows, {"teams": final_teams, "leagues": final_leagues}
+
+
+def _poisson_baseline(features: list[float]) -> tuple[float, float]:
+    league_home = max(features[12], 0.2)
+    league_away = max(features[13], 0.2)
+    home_goals = features[0] * features[7] / league_home
+    away_goals = features[6] * features[1] / league_away
+    return max(0.2, min(home_goals, 4.5)), max(0.2, min(away_goals, 4.5))
+
+
+def _model_metrics(
+    targets: np.ndarray,
+    predictions: np.ndarray,
+    baseline_predictions: np.ndarray,
+) -> dict[str, dict[str, float]]:
+    metrics: dict[str, dict[str, float]] = {}
+    for index, side in enumerate(("home", "away")):
+        metrics[side] = {
+            "mae": round(float(mean_absolute_error(targets[:, index], predictions[:, index])), 4),
+            "rmse": round(float(math.sqrt(mean_squared_error(targets[:, index], predictions[:, index]))), 4),
+            "poisson_baseline_mae": round(
+                float(mean_absolute_error(targets[:, index], baseline_predictions[:, index])),
+                4,
+            ),
+        }
+    return metrics
+
+
+def _poisson_probabilities(home_goals: float, away_goals: float) -> tuple[float, float, float, float, float]:
+    total_goals = home_goals + away_goals
+    probability_zero = math.exp(-total_goals)
+    probability_one = probability_zero * total_goals
+    probability_two = probability_one * total_goals / 2
+    over = max(0.0, min(1.0, 1 - probability_zero - probability_one - probability_two))
+    both_score = (1 - math.exp(-home_goals)) * (1 - math.exp(-away_goals))
+
+    def distribution(expected: float) -> list[float]:
+        values = [math.exp(-expected)]
+        cumulative = values[0]
+        for goals in range(1, 33):
+            if cumulative >= 1 - 1e-12:
+                break
+            probability = values[-1] * expected / goals
+            values.append(probability)
+            cumulative += probability
+        return values
+
+    home = distribution(home_goals)
+    away = distribution(away_goals)
+    outcomes = [0.0, 0.0, 0.0]
+    for home_score, home_probability in enumerate(home):
+        for away_score, away_probability in enumerate(away):
+            result_index = 0 if home_score > away_score else 1 if home_score == away_score else 2
+            outcomes[result_index] += home_probability * away_probability
+    outcome_total = sum(outcomes)
+    return (
+        over,
+        both_score,
+        outcomes[0] / outcome_total,
+        outcomes[1] / outcome_total,
+        outcomes[2] / outcome_total,
+    )
+
+
+def _market_metrics(targets: np.ndarray, expected_goals: np.ndarray) -> dict[str, float]:
+    over_brier = 0.0
+    btts_brier = 0.0
+    outcome_brier = 0.0
+    for target, expected in zip(targets, expected_goals):
+        over, btts, home_win, draw, away_win = _poisson_probabilities(
+            float(expected[0]),
+            float(expected[1]),
+        )
+        over_brier += (over - float(sum(target) > 2.5)) ** 2
+        btts_brier += (btts - float(target[0] > 0 and target[1] > 0)) ** 2
+        result = 0 if target[0] > target[1] else 1 if target[0] == target[1] else 2
+        outcome_probabilities = (home_win, draw, away_win)
+        outcome_brier += sum(
+            (probability - float(index == result)) ** 2
+            for index, probability in enumerate(outcome_probabilities)
+        ) / 3
+    count = len(targets)
+    return {
+        "brier_over_2_5": round(over_brier / count, 4),
+        "brier_btts": round(btts_brier / count, 4),
+        "brier_1x2": round(outcome_brier / count, 4),
+    }
+
+
+def _chronological_cut(rows: list[dict[str, Any]], fraction: float) -> int:
+    cutoff = min(len(rows) - 1, max(1, int(len(rows) * fraction)))
+    while (
+        cutoff > 0
+        and cutoff < len(rows)
+        and rows[cutoff - 1]["kickoff"] == rows[cutoff]["kickoff"]
+    ):
+        cutoff -= 1
+    if cutoff == 0:
+        first_kickoff = rows[0]["kickoff"]
+        while cutoff < len(rows) and rows[cutoff]["kickoff"] == first_kickoff:
+            cutoff += 1
+    return cutoff
+
+
+def _competition_weights(
+    rows: list[dict[str, Any]],
+    indices: np.ndarray,
+) -> np.ndarray:
+    league_counts = Counter(rows[int(index)]["league_id"] for index in indices)
+    weights = np.asarray(
+        [
+            1 / math.sqrt(max(100, league_counts[rows[int(index)]["league_id"]]))
+            for index in indices
+        ],
+        dtype=np.float64,
+    )
+    return weights / weights.mean()
+
+
+def _market_brier_score(
+    targets: np.ndarray,
+    expected_goals: np.ndarray,
+    sample_weights: np.ndarray,
+) -> float:
+    home_goals = np.clip(expected_goals[:, 0], 0.2, 4.5)
+    away_goals = np.clip(expected_goals[:, 1], 0.2, 4.5)
+    total_goals = home_goals + away_goals
+    probability_zero = np.exp(-total_goals)
+    probability_one = probability_zero * total_goals
+    probability_two = probability_one * total_goals / 2
+    over = np.clip(1 - probability_zero - probability_one - probability_two, 0, 1)
+    btts = (1 - np.exp(-home_goals)) * (1 - np.exp(-away_goals))
+
+    max_goals = 24
+    home_distribution = np.empty((len(targets), max_goals + 1), dtype=np.float64)
+    away_distribution = np.empty_like(home_distribution)
+    home_distribution[:, 0] = np.exp(-home_goals)
+    away_distribution[:, 0] = np.exp(-away_goals)
+    for goals in range(1, max_goals + 1):
+        home_distribution[:, goals] = (
+            home_distribution[:, goals - 1] * home_goals / goals
+        )
+        away_distribution[:, goals] = (
+            away_distribution[:, goals - 1] * away_goals / goals
+        )
+    home_cdf = np.cumsum(home_distribution, axis=1)
+    away_cdf = np.cumsum(away_distribution, axis=1)
+    outcomes = np.column_stack((
+        np.sum(home_distribution[:, 1:] * away_cdf[:, :-1], axis=1),
+        np.sum(home_distribution * away_distribution, axis=1),
+        np.sum(away_distribution[:, 1:] * home_cdf[:, :-1], axis=1),
+    ))
+    outcomes /= outcomes.sum(axis=1, keepdims=True)
+
+    actual_results = np.where(
+        targets[:, 0] > targets[:, 1],
+        0,
+        np.where(targets[:, 0] == targets[:, 1], 1, 2),
+    )
+    actual_outcomes = np.eye(3, dtype=np.float64)[actual_results]
+    over_brier = (over - (targets.sum(axis=1) > 2.5)) ** 2
+    btts_brier = (btts - ((targets[:, 0] > 0) & (targets[:, 1] > 0))) ** 2
+    outcomes_brier = np.mean((outcomes - actual_outcomes) ** 2, axis=1)
+    return float(np.average(
+        (over_brier + btts_brier + outcomes_brier) / 3,
+        weights=sample_weights,
+    ))
+
+
+def _select_blend_weights(
+    targets: np.ndarray,
+    ml_predictions: np.ndarray,
+    poisson_predictions: np.ndarray,
+    sample_weights: np.ndarray,
+) -> dict[str, float]:
+    candidates = [index / 10 for index in range(1, 10)]
+    best: tuple[float, float, float, float] | None = None
+    for home_weight in candidates:
+        for away_weight in candidates:
+            blend = np.column_stack((
+                home_weight * ml_predictions[:, 0]
+                + (1 - home_weight) * poisson_predictions[:, 0],
+                away_weight * ml_predictions[:, 1]
+                + (1 - away_weight) * poisson_predictions[:, 1],
+            ))
+            score = _market_brier_score(targets, blend, sample_weights)
+            candidate = (score, -home_weight - away_weight, home_weight, away_weight)
+            if best is None or candidate < best:
+                best = candidate
+    if best is None:
+        raise ValueError("Could not calibrate the Poisson/ML blend weights.")
+    return {"home": best[2], "away": best[3]}
+
+
+def _fit_forests(
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, float]]:
+    if len(rows) < 100:
+        raise ValueError(f"Only {len(rows)} usable ESPN training matches; at least 100 are required.")
+
+    features = np.asarray([row["features"] for row in rows], dtype=np.float64)
+    targets = np.asarray([row["targets"] for row in rows], dtype=np.float64)
+    train_end = _chronological_cut(rows, 0.7)
+    calibration_end = _chronological_cut(rows, 0.85)
+    if train_end < 1 or calibration_end <= train_end or calibration_end >= len(rows):
+        raise ValueError("ESPN history does not contain enough chronological groups for validation.")
+    leaf_size = max(5, min(40, int(train_end * 0.002)))
+
+    def fit(indices: np.ndarray) -> list[RandomForestRegressor]:
+        sample_weights = _competition_weights(rows, indices)
+        forests = []
+        for target_index in range(2):
+            forest = RandomForestRegressor(
+                n_estimators=24,
+                max_depth=6,
+                min_samples_leaf=leaf_size,
+                max_features=0.9,
+                random_state=2026 + target_index,
+                n_jobs=-1,
+            )
+            forest.fit(
+                features[indices],
+                targets[indices, target_index],
+                sample_weight=sample_weights,
+            )
+            forests.append(forest)
+        return forests
+
+    train_indices = np.arange(train_end)
+    calibration_indices = np.arange(train_end, calibration_end)
+    validation_indices = np.arange(calibration_end, len(rows))
+    calibration_forests = fit(train_indices)
+    calibration_features = features[calibration_indices]
+    calibration_targets = targets[calibration_indices]
+    calibration_baseline = np.asarray(
+        [_poisson_baseline(row) for row in calibration_features],
+        dtype=np.float64,
+    )
+    calibration_ml = np.column_stack(
+        [forest.predict(calibration_features) for forest in calibration_forests]
+    )
+    calibration_weights = _competition_weights(rows, calibration_indices)
+    blend_weights = _select_blend_weights(
+        calibration_targets,
+        calibration_ml,
+        calibration_baseline,
+        calibration_weights,
+    )
+
+    validation_forests = fit(np.arange(calibration_end))
+    validation_features = features[validation_indices]
+    validation_targets = targets[validation_indices]
+    validation_baseline = np.asarray(
+        [_poisson_baseline(row) for row in validation_features],
+        dtype=np.float64,
+    )
+    validation_ml = np.column_stack(
+        [forest.predict(validation_features) for forest in validation_forests]
+    )
+    validation_ensemble = np.column_stack([
+        blend_weights[side] * validation_ml[:, index]
+        + (1 - blend_weights[side]) * validation_baseline[:, index]
+        for index, side in enumerate(("home", "away"))
+    ])
+    forest_metrics = _model_metrics(
+        validation_targets,
+        validation_ml,
+        validation_baseline,
+    )
+    forest_metrics["markets"] = _market_metrics(validation_targets, validation_ml)
+    hybrid_metrics = _model_metrics(
+        validation_targets,
+        validation_ensemble,
+        validation_baseline,
+    )
+    hybrid_metrics["markets"] = _market_metrics(validation_targets, validation_ensemble)
+    poisson_metrics = _model_metrics(
+        validation_targets,
+        validation_baseline,
+        validation_baseline,
+    )
+    poisson_metrics["markets"] = _market_metrics(validation_targets, validation_baseline)
+    metrics = {
+        "train_matches": train_end,
+        "calibration_matches": calibration_end - train_end,
+        "validation_matches": len(rows) - calibration_end,
+        "validation_competitions": len({
+            row["league_id"] for row in rows[calibration_end:]
+        }),
+        "calibration_from": rows[train_end]["kickoff"][:10],
+        "validation_from": rows[calibration_end]["kickoff"][:10],
+        "calibrated_ml_weights": blend_weights,
+        "random_forest": forest_metrics,
+        "hybrid": hybrid_metrics,
+        "poisson_baseline": poisson_metrics,
+    }
+
+    final_forests = fit(np.arange(len(rows)))
+    return {
+        "home": [_export_tree(estimator) for estimator in final_forests[0].estimators_],
+        "away": [_export_tree(estimator) for estimator in final_forests[1].estimators_],
+    }, metrics, blend_weights
+
+
+def _export_tree(estimator: Any) -> dict[str, list[Any]]:
+    tree = estimator.tree_
+    return {
+        "left": tree.children_left.astype(int).tolist(),
+        "right": tree.children_right.astype(int).tolist(),
+        "feature": tree.feature.astype(int).tolist(),
+        "threshold": [round(float(value), 6) for value in tree.threshold],
+        "value": [round(float(value[0][0]), 6) for value in tree.value],
+    }
+
+
+def train_and_export(
+    matches: list[dict[str, Any]],
+    training_seasons: tuple[int, ...] = TRAINING_SEASONS,
+) -> dict[str, Any]:
+    rows, current_state = build_training_data(matches, training_seasons)
+    models, validation, blend_weights = _fit_forests(rows)
+    training_dates = [row["kickoff"] for row in rows]
+    payload = {
+        "version": "espn-hybrid-" + "-".join(map(str, training_seasons)) + "-v1",
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "training_seasons": list(training_seasons),
+        "training_matches": len(rows),
+        "data_through": max(match["kickoff"] for match in matches)[:10],
+        "features": list(FEATURE_NAMES),
+        "validation": validation,
+        "blend_weights": blend_weights,
+        "global_baseline": {
+            "home": round(
+                _mean([float(match["home_goals"]) for match in matches], FALLBACK_HOME_GOALS),
+                4,
+            ),
+            "away": round(
+                _mean([float(match["away_goals"]) for match in matches], FALLBACK_AWAY_GOALS),
+                4,
+            ),
+        },
+        "teams": current_state["teams"],
+        "leagues": current_state["leagues"],
+        "forests": models,
+    }
+    serialized_model = (
+        "export const TRAINED_MODEL = "
+        + json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        + ";\n"
+    )
+    temporary_model_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".tmp",
+            prefix="trained-model-",
+            dir=MODEL_PATH.parent,
+            delete=False,
+        ) as temporary_file:
+            temporary_model_path = Path(temporary_file.name)
+            temporary_file.write(serialized_model)
+        temporary_model_path.replace(MODEL_PATH)
+        temporary_model_path = None
+    finally:
+        if temporary_model_path is not None:
+            temporary_model_path.unlink(missing_ok=True)
+    payload["training_date_range"] = [
+        min(training_dates)[:10],
+        max(training_dates)[:10],
+    ]
+    return payload
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--max-workers", type=int, default=6)
+    parser.add_argument("--refresh-cache", action="store_true")
+    parser.add_argument(
+        "--seasons",
+        default=",".join(map(str, TRAINING_SEASONS)),
+        help="Comma-separated ESPN season years used for training.",
+    )
+    args = parser.parse_args()
+    if args.max_workers < 1 or args.max_workers > 12:
+        parser.error("--max-workers must be between 1 and 12")
+
+    training_seasons = tuple(sorted({int(year) for year in args.seasons.split(",")}))
+    if len(training_seasons) < 3:
+        parser.error("Provide at least three season years.")
+
+    current_year = datetime.now(timezone.utc).year
+    calendar_years = range(min(training_seasons) - 1, current_year + 1)
+    league_ids = _read_catalog()
+    logging.info(
+        "Collecting %s ESPN competitions for calendar years %s-%s; training seasons: %s",
+        len(league_ids),
+        calendar_years.start,
+        calendar_years.stop - 1,
+        training_seasons,
+    )
+    matches, errors = collect_matches(
+        league_ids,
+        calendar_years,
+        args.max_workers,
+        args.refresh_cache,
+    )
+    match_counts_by_season: defaultdict[str, int] = defaultdict(int)
+    match_counts_by_league: defaultdict[str, int] = defaultdict(int)
+    for match in matches:
+        match_counts_by_season[str(match["season_year"])] += 1
+        if match["season_year"] in training_seasons:
+            match_counts_by_league[match["league_id"]] += 1
+    missing_training_competitions = [
+        league_id
+        for league_id in league_ids
+        if match_counts_by_league[league_id] == 0
+    ]
+    REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    REPORT_PATH.write_text(
+        json.dumps(
+            {
+                "completed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "catalog_competitions": len(league_ids),
+                "calendar_years": list(calendar_years),
+                "training_seasons": list(training_seasons),
+                "completed_matches": len(matches),
+                "completed_matches_by_season": dict(sorted(match_counts_by_season.items())),
+                "training_matches_by_competition": dict(sorted(match_counts_by_league.items())),
+                "competitions_without_training_matches": missing_training_competitions,
+                "matches_missing_team_ids": sum(
+                    not match["home_team_id"] or not match["away_team_id"]
+                    for match in matches
+                ),
+                "matches_without_any_team_statistics": sum(
+                    not any(
+                        value is not None
+                        for side in ("home", "away")
+                        for value in match[f"{side}_stats"].values()
+                    )
+                    for match in matches
+                ),
+                "failed_scoreboards": errors,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    logging.info(
+        "Collected %s completed ESPN matches; %s scoreboard requests failed.",
+        len(matches),
+        len(errors),
+    )
+    if not matches:
+        raise RuntimeError("ESPN history collection returned no completed matches.")
+
+    payload = train_and_export(matches, training_seasons)
+    logging.info(
+        "Exported %s from %s matches to %s",
+        payload["version"],
+        payload["training_matches"],
+        MODEL_PATH,
+    )
+    logging.info("Chronological holdout metrics: %s", json.dumps(payload["validation"]))
+    logging.info("Model data covers matches through %s", payload["data_through"])
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    main()

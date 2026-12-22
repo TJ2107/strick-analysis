@@ -119,17 +119,28 @@ class ESPNSoccerScraper:
                         status_description = status_data.get('description', 'Scheduled')
                         status_name = str(status_data.get('name', '')).upper()
                         status = 'FINISHED' if status_name in ('STATUS_FINAL', 'STATUS_FULL_TIME') or status_description.lower() in ('final', 'full time') else 'UPCOMING'
+                        season_year = event.get('season', {}).get('year')
+                        try:
+                            season_start = int(season_year)
+                            season = f"{season_start}-{season_start + 1}"
+                        except (TypeError, ValueError):
+                            season = None
                         all_matches.append({
                             'home_team': home_team,
                             'away_team': away_team,
+                            'home_team_id': str(home_data.get('team', {}).get('id') or ''),
+                            'away_team_id': str(away_data.get('team', {}).get('id') or ''),
                             'match_date': match_date,
                             'match_time': match_time,
                             'league': league_name,
-                            'season': '2025-2026',
+                            'league_id': league_id,
+                            'season': season,
                             'venue': venue,
                             'tv_info': 'Unknown',
                             'status': status,
-                            'source': 'espn_api'
+                            'source': 'ESPN',
+                            'home_form': str(home_data.get('form', '')),
+                            'away_form': str(away_data.get('form', '')),
                         })
                 except Exception as exc:
                     logging.warning(f"[API_ERROR] Failed to retrieve {league_name} for {date_param}: {exc}")

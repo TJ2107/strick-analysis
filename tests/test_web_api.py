@@ -57,17 +57,13 @@ class WebApiTests(unittest.TestCase):
                 self.target_count = target_count
                 return [fixture]
 
-        class FakeAnalyzer:
-            def select_high_confidence_matches(self, matches):
-                self.matches = matches
-                return [analysis]
-
         with tempfile.TemporaryDirectory() as directory:
             results_path = Path(directory) / "results.csv"
             with (
                 patch.object(api, "_results_path", results_path),
                 patch.object(api, "RealDataProvider", FakeProvider),
-                patch.object(api, "MatchAnalyzer", FakeAnalyzer),
+                patch.object(api, "load_trained_model", return_value={"version": "test"}),
+                patch.object(api, "analyze_espn_fixture", return_value=analysis),
             ):
                 response = api.refresh_matches()
                 saved_results = api._read_upcoming_results()
@@ -77,7 +73,7 @@ class WebApiTests(unittest.TestCase):
 
     def test_refresh_keeps_existing_results_when_no_future_matches_exist(self):
         class EmptyProvider:
-            def expand_matches(self, target_count):
+            def expand_matches(self, _target_count):
                 return []
 
         with tempfile.TemporaryDirectory() as directory:
@@ -92,6 +88,34 @@ class WebApiTests(unittest.TestCase):
 
             self.assertEqual(raised.exception.status_code, 503)
             self.assertEqual(results_path.read_text(encoding="utf-8"), "existing results")
+
+    def test_refresh_requires_the_trained_espn_model(self):
+        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        fixture = {
+            "home_team": "Future FC",
+            "away_team": "United",
+            "match_date": tomorrow,
+            "match_time": "20:00",
+            "league": "League",
+            "status": "UPCOMING",
+        }
+
+        class FutureProvider:
+            def expand_matches(self, _target_count):
+                return [fixture]
+
+        with tempfile.TemporaryDirectory() as directory:
+            results_path = Path(directory) / "results.csv"
+            with (
+                patch.object(api, "_results_path", results_path),
+                patch.object(api, "RealDataProvider", FutureProvider),
+                patch.object(api, "load_trained_model", side_effect=FileNotFoundError),
+                self.assertRaises(HTTPException) as raised,
+                self.assertLogs(level="ERROR"),
+            ):
+                api.refresh_matches()
+
+        self.assertEqual(raised.exception.status_code, 503)
 
 
 if __name__ == "__main__":

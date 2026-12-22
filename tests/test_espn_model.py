@@ -1,0 +1,210 @@
+import unittest
+
+import numpy as np
+
+from modules.espn_model import analyze_espn_fixture, load_trained_model
+from scripts.train_espn_model import (
+    _event_to_match,
+    _market_brier_score,
+    _poisson_baseline,
+    _scoreboard_path,
+    _select_blend_weights,
+    build_training_data,
+)
+
+
+def _match(
+    event_id: str,
+    kickoff: str,
+    home_id: str,
+    away_id: str,
+    home_goals: int,
+    away_goals: int,
+    season_year: int = 2023,
+) -> dict:
+    return {
+        "event_id": event_id,
+        "league_id": "eng.1",
+        "season_year": season_year,
+        "kickoff": kickoff,
+        "home_team_id": home_id,
+        "away_team_id": away_id,
+        "home_goals": home_goals,
+        "away_goals": away_goals,
+        "home_stats": {
+            "possession": 52.5,
+            "shots_on_target": 5.0,
+            "total_shots": 12.0,
+            "fouls": 10.0,
+        },
+        "away_stats": {
+            "possession": 47.5,
+            "shots_on_target": 3.0,
+            "total_shots": 8.0,
+            "fouls": 13.0,
+        },
+    }
+
+
+class EspnModelTests(unittest.TestCase):
+    def test_exported_worker_model_is_loadable_by_the_local_api(self):
+        model = load_trained_model()
+
+        self.assertEqual(model["training_seasons"], [2023, 2024, 2025])
+        self.assertGreater(model["training_matches"], 100)
+        self.assertEqual(set(model["blend_weights"]), {"home", "away"})
+        self.assertTrue(model["forests"]["home"])
+        self.assertTrue(model["forests"]["away"])
+
+    def test_extracts_finished_espn_scores_team_ids_and_match_statistics(self):
+        event = {
+            "id": "match-1",
+            "date": "2025-01-01T17:30Z",
+            "season": {"year": 2024},
+            "status": {"type": {"name": "STATUS_FINAL", "completed": True}},
+            "competitions": [{
+                "competitors": [
+                    {
+                        "homeAway": "home",
+                        "score": "2",
+                        "team": {"id": "101", "displayName": "Home FC"},
+                        "statistics": [
+                            {"name": "possessionPct", "displayValue": "52.5"},
+                            {"name": "shotsOnTarget", "displayValue": "5"},
+                            {"name": "totalShots", "displayValue": "12"},
+                            {"name": "foulsCommitted", "displayValue": "10"},
+                        ],
+                    },
+                    {
+                        "homeAway": "away",
+                        "score": "1",
+                        "team": {"id": "202", "displayName": "Away FC"},
+                        "statistics": [],
+                    },
+                ],
+            }],
+        }
+
+        match = _event_to_match(event, "eng.1")
+
+        self.assertIsNotNone(match)
+        assert match is not None
+        self.assertEqual(match["home_team_id"], "101")
+        self.assertEqual(match["away_team_id"], "202")
+        self.assertEqual(match["home_goals"], 2)
+        self.assertEqual(match["home_stats"]["possession"], 52.5)
+        self.assertEqual(match["home_stats"]["shots_on_target"], 5)
+        self.assertIsNone(match["away_stats"]["possession"])
+
+    def test_pre_match_features_exclude_matches_with_the_same_kickoff_time(self):
+        matches = [
+            _match("first", "2023-08-01T12:00:00+00:00", "1", "2", 2, 0),
+            _match("same-time", "2023-08-01T12:00:00+00:00", "2", "3", 3, 1),
+            _match("later", "2023-08-08T12:00:00+00:00", "1", "2", 1, 1),
+        ]
+
+        rows, _ = build_training_data(matches)
+
+        self.assertEqual(rows[0]["features"][0], 1.45)
+        self.assertEqual(rows[1]["features"][0], 1.45)
+        self.assertEqual(rows[2]["features"][0], 2)
+        self.assertEqual(rows[2]["features"][1], 0)
+        self.assertEqual(rows[2]["features"][2], 52.5)
+
+    def test_training_only_uses_the_selected_espn_season_years(self):
+        matches = [
+            _match("warmup", "2022-08-01T12:00:00+00:00", "1", "2", 2, 0, 2022),
+            _match("training", "2023-08-01T12:00:00+00:00", "1", "2", 1, 0, 2023),
+            _match("current", "2026-08-01T12:00:00+00:00", "1", "2", 0, 0, 2026),
+        ]
+
+        rows, _ = build_training_data(matches, (2023, 2024, 2025))
+
+        self.assertEqual([row["event_id"] for row in rows], ["training"])
+        self.assertEqual(rows[0]["features"][0], 2)
+
+    def test_espn_aliases_with_normalized_name_collisions_use_separate_cache_files(self):
+        first = _scoreboard_path("fifa.intercontinental_cup", 2024)
+        second = _scoreboard_path("fifa.intercontinental.cup", 2024)
+
+        self.assertNotEqual(first, second)
+
+    def test_poisson_baseline_combines_team_attack_and_defence_with_league_rates(self):
+        features = [
+            2.0, 1.0, 50.0, 4.0, 12.0, 12.0,
+            1.5, 1.2, 50.0, 4.0, 12.0, 12.0,
+            1.5, 1.0,
+        ]
+
+        home, away = _poisson_baseline(features)
+        self.assertAlmostEqual(home, 1.6)
+        self.assertAlmostEqual(away, 1.5)
+
+    def test_blend_weights_are_calibrated_on_market_probabilities(self):
+        targets = np.asarray([[0, 0], [1, 0], [0, 1], [2, 1], [1, 1], [3, 0]])
+        ml_predictions = np.asarray([
+            [0.7, 0.4], [1.4, 0.6], [0.6, 1.3],
+            [1.8, 0.9], [1.1, 1.1], [2.4, 0.5],
+        ])
+        poisson_predictions = np.asarray([[1.2, 1.0]] * len(targets))
+        sample_weights = np.ones(len(targets))
+
+        blend_weights = _select_blend_weights(
+            targets,
+            ml_predictions,
+            poisson_predictions,
+            sample_weights,
+        )
+        blended = np.column_stack((
+            blend_weights["home"] * ml_predictions[:, 0]
+            + (1 - blend_weights["home"]) * poisson_predictions[:, 0],
+            blend_weights["away"] * ml_predictions[:, 1]
+            + (1 - blend_weights["away"]) * poisson_predictions[:, 1],
+        ))
+
+        self.assertTrue(all(0.1 <= weight <= 0.9 for weight in blend_weights.values()))
+        self.assertGreaterEqual(_market_brier_score(targets, blended, sample_weights), 0)
+        self.assertLessEqual(_market_brier_score(targets, blended, sample_weights), 1)
+
+    def test_python_inference_returns_modelled_goal_and_market_probabilities(self):
+        leaf_tree = {
+            "left": [-1],
+            "right": [-1],
+            "feature": [-2],
+            "threshold": [-2.0],
+            "value": [1.5],
+        }
+        model = {
+            "version": "espn-hybrid-test",
+            "blend_weights": {"home": 0.65, "away": 0.65},
+            "global_baseline": {"home": 1.45, "away": 1.15},
+            "leagues": {"eng.1": {"home": 1.5, "away": 1.1}},
+            "teams": {
+                "101": {"stats": [1.8, 1.0, 52.0, 5.0, 12.0, 10.0], "matches": 5},
+                "202": {"stats": [1.2, 1.4, 48.0, 4.0, 11.0, 13.0], "matches": 5},
+            },
+            "forests": {"home": [leaf_tree], "away": [leaf_tree]},
+        }
+        fixture = {
+            "home_team_id": "101",
+            "away_team_id": "202",
+            "league_id": "eng.1",
+            "match_date": "2026-12-22",
+            "match_time": "18:30",
+        }
+
+        result = analyze_espn_fixture(fixture, model)
+
+        self.assertEqual(result["analysis_status"], "ESPN_HYBRID_ML_POISSON")
+        self.assertEqual(result["model_version"], "espn-hybrid-test")
+        self.assertGreater(result["expected_home_goals"], 0)
+        self.assertGreater(result["expected_away_goals"], 0)
+        self.assertAlmostEqual(
+            result["prob_home_win"] + result["prob_draw"] + result["prob_away_win"],
+            1.0,
+            places=2,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

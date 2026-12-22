@@ -1,4 +1,5 @@
 import { getConfederation } from "./leagues.js";
+import { TRAINED_MODEL } from "./trained-model.js";
 
 export const LEAGUE_NAMES = {
   "eng.1": "Premier League",
@@ -53,22 +54,6 @@ function round(value, digits = 2) {
 
 function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
-}
-
-function scoreForm(form) {
-  const results = [...String(form ?? "").toUpperCase()]
-    .filter((result) => result === "W" || result === "D" || result === "L")
-    .slice(0, 5);
-  if (!results.length) {
-    return { score: 0.5, games: 0 };
-  }
-
-  const points = results.reduce((total, result) => {
-    if (result === "W") return total + 1;
-    if (result === "D") return total + 0.5;
-    return total;
-  }, 0);
-  return { score: points / results.length, games: results.length };
 }
 
 function parseKickoff(match) {
@@ -132,6 +117,8 @@ export function parseUpcomingEvent(event, leagueId, now = Date.now(), leagueName
     match_id: String(event.id ?? `${homeTeam}-${awayTeam}-${date.toISOString()}`),
     home_team: homeTeam,
     away_team: awayTeam,
+    home_team_id: String(home?.team?.id ?? ""),
+    away_team_id: String(away?.team?.id ?? ""),
     match_date: date.toISOString().slice(0, 10),
     match_time: date.toISOString().slice(11, 16),
     kickoff_utc: date.toISOString(),
@@ -171,36 +158,125 @@ export function filterUpcomingMatches(matches, now = Date.now()) {
   });
 }
 
-function probabilityOverTwoAndHalf(expectedGoals) {
-  const probabilityZero = Math.exp(-expectedGoals);
-  const probabilityOne = probabilityZero * expectedGoals;
-  const probabilityTwo = probabilityOne * expectedGoals / 2;
-  return clamp(1 - probabilityZero - probabilityOne - probabilityTwo, 0, 1);
+function poissonDistribution(expectedGoals) {
+  const probabilities = [Math.exp(-expectedGoals)];
+  let cumulative = probabilities[0];
+  for (let goals = 1; goals <= 32 && cumulative < 1 - 1e-12; goals += 1) {
+    const probability = probabilities[goals - 1] * expectedGoals / goals;
+    probabilities.push(probability);
+    cumulative += probability;
+  }
+  return probabilities;
 }
 
-export function analyzeFixture(match) {
-  const home = scoreForm(match.home_form);
-  const away = scoreForm(match.away_form);
+function teamFeatures(teamId, side, league, model) {
+  const team = model.teams[String(teamId ?? "")];
+  if (team?.stats?.length === 6) {
+    return {
+      features: team.stats,
+      matches: Number(team.matches) || 0,
+    };
+  }
+
+  const homeGoals = league.home ?? model.global_baseline.home;
+  const awayGoals = league.away ?? model.global_baseline.away;
+  return {
+    features: side === "home"
+      ? [homeGoals, awayGoals, 50, 4, 12, 12]
+      : [awayGoals, homeGoals, 50, 3.8, 11, 13],
+    matches: 0,
+  };
+}
+
+function predictForest(forest, features) {
+  let total = 0;
+  for (const tree of forest) {
+    let node = 0;
+    while (tree.left[node] !== -1) {
+      const featureIndex = tree.feature[node];
+      node = features[featureIndex] <= tree.threshold[node]
+        ? tree.left[node]
+        : tree.right[node];
+    }
+    total += tree.value[node];
+  }
+  return total / forest.length;
+}
+
+function oneXTwoProbabilities(homeExpectedGoals, awayExpectedGoals) {
+  const home = poissonDistribution(homeExpectedGoals);
+  const away = poissonDistribution(awayExpectedGoals);
+  let homeWin = 0;
+  let draw = 0;
+  let awayWin = 0;
+  for (let homeGoals = 0; homeGoals < home.length; homeGoals += 1) {
+    for (let awayGoals = 0; awayGoals < away.length; awayGoals += 1) {
+      const probability = home[homeGoals] * away[awayGoals];
+      if (homeGoals > awayGoals) homeWin += probability;
+      else if (homeGoals < awayGoals) awayWin += probability;
+      else draw += probability;
+    }
+  }
+  const total = homeWin + draw + awayWin;
+  return {
+    home: homeWin / total,
+    draw: draw / total,
+    away: awayWin / total,
+  };
+}
+
+export function analyzeFixture(match, model = TRAINED_MODEL) {
+  const league = model.leagues[match.league_id] ?? {};
+  const home = teamFeatures(match.home_team_id, "home", league, model);
+  const away = teamFeatures(match.away_team_id, "away", league, model);
+  const features = [
+    ...home.features,
+    ...away.features,
+    league.home ?? model.global_baseline.home,
+    league.away ?? model.global_baseline.away,
+  ];
+  const poissonHomeGoals = clamp(
+    features[0] * features[7] / Math.max(features[12], 0.2),
+    0.2,
+    4.5,
+  );
+  const poissonAwayGoals = clamp(
+    features[6] * features[1] / Math.max(features[13], 0.2),
+    0.2,
+    4.5,
+  );
   const homeExpectedGoals = clamp(
-    1.45 + (home.score - 0.5) * 0.8 - (away.score - 0.5) * 0.18,
-    0.4,
-    2.5,
+    model.blend_weights.home * predictForest(model.forests.home, features) +
+      (1 - model.blend_weights.home) * poissonHomeGoals,
+    0.2,
+    4.5,
   );
   const awayExpectedGoals = clamp(
-    1.05 + (away.score - 0.5) * 0.8 - (home.score - 0.5) * 0.18,
-    0.3,
-    2.2,
+    model.blend_weights.away * predictForest(model.forests.away, features) +
+      (1 - model.blend_weights.away) * poissonAwayGoals,
+    0.2,
+    4.5,
   );
   const expectedTotal = homeExpectedGoals + awayExpectedGoals;
-  const over = round(probabilityOverTwoAndHalf(expectedTotal));
+  const probabilityZero = Math.exp(-expectedTotal);
+  const probabilityOne = probabilityZero * expectedTotal;
+  const probabilityTwo = probabilityOne * expectedTotal / 2;
+  const over = round(clamp(1 - probabilityZero - probabilityOne - probabilityTwo, 0, 1));
   const under = round(1 - over);
   const btts = round(
     (1 - Math.exp(-homeExpectedGoals)) *
     (1 - Math.exp(-awayExpectedGoals)),
   );
-  const formCoverage = (Number(home.games > 0) + Number(away.games > 0)) / 2;
+  const outcomes = oneXTwoProbabilities(homeExpectedGoals, awayExpectedGoals);
+  const entropy = Object.values(outcomes).reduce(
+    (total, probability) => total - probability * Math.log(probability),
+    0,
+  );
+  const historyCoverage = (
+    Math.min(home.matches, 5) / 5 + Math.min(away.matches, 5) / 5
+  ) / 2;
   const confidence = round(clamp(
-    5 + formCoverage + Math.abs(home.score - away.score) * 1.5,
+    10 * (1 - entropy / Math.log(3)) * (0.5 + 0.5 * historyCoverage),
     0,
     10,
   ), 1);
@@ -229,8 +305,14 @@ export function analyzeFixture(match) {
     prob_under_2_5: under,
     prob_over_2_5: over,
     prob_btts: btts,
+    prob_home_win: round(outcomes.home),
+    prob_draw: round(outcomes.draw),
+    prob_away_win: round(outcomes.away),
+    expected_home_goals: round(homeExpectedGoals),
+    expected_away_goals: round(awayExpectedGoals),
     confidence,
     bet,
+    model_version: model.version,
     match_day: date.toLocaleDateString("fr-FR", {
       weekday: "long",
       day: "numeric",
@@ -239,7 +321,7 @@ export function analyzeFixture(match) {
       timeZone: "UTC",
     }),
     time_factor: timeFactor,
-    analysis_status: "FORM_ESTIMATE",
+    analysis_status: "ESPN_HYBRID_ML_POISSON",
   };
 }
 

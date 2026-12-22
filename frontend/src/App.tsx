@@ -16,6 +16,11 @@ interface Match {
   prob_under_2_5?: number
   prob_over_2_5?: number
   prob_btts?: number
+  prob_home_win?: number
+  prob_draw?: number
+  prob_away_win?: number
+  expected_home_goals?: number
+  expected_away_goals?: number
   bet?: string
   analysis_status?: string
 }
@@ -510,6 +515,9 @@ function MatchCard({ match, index }: { match: Match; index: number }) {
         <div className="match-meta">
           <div className="match-league">
             <span className="league-tag"><span className="league-dot" />{match.league || 'Compétition'}</span>
+            {match.analysis_status === 'ESPN_HYBRID_ML_POISSON' && (
+              <span className="model-tag">POISSON + ML</span>
+            )}
             {match.confederation && (
               <span
                 className="federation-tag"
@@ -546,6 +554,17 @@ function MatchCard({ match, index }: { match: Match; index: number }) {
           <Probability label="MOINS DE 2,5" value={match.prob_under_2_5} tone="blue" />
           <Probability label="LES 2 MARQUENT" value={match.prob_btts} tone="violet" />
         </div>
+        <div className="probability-row outcome-row" aria-label="Probabilités de résultat">
+          <Probability label="DOMICILE (1)" value={match.prob_home_win} tone="cyan" />
+          <Probability label="NUL (N)" value={match.prob_draw} tone="blue" />
+          <Probability label="EXTÉRIEUR (2)" value={match.prob_away_win} tone="violet" />
+        </div>
+        {Number.isFinite(match.expected_home_goals) && Number.isFinite(match.expected_away_goals) && (
+          <div className="model-summary">
+            <span>BUTS ATTENDUS</span>
+            <strong>{match.expected_home_goals?.toFixed(2)} – {match.expected_away_goals?.toFixed(2)}</strong>
+          </div>
+        )}
         <div className="confidence">
           <div className="confidence-heading">
             <span>INDICE DE CONFIANCE</span>

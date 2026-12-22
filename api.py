@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from config.settings import ANALYSIS_CONFIG
-from modules.analyzer import MatchAnalyzer
+from modules.espn_model import analyze_espn_fixture, load_trained_model
 from modules.played_matches_filter import PlayedMatchesFilter
 from modules.real_data_provider import RealDataProvider
 
@@ -83,7 +83,16 @@ def refresh_matches() -> dict[str, Any]:
                 detail="Aucun match à venir n’a été trouvé. Réessayez plus tard.",
             )
 
-        results = MatchAnalyzer().select_high_confidence_matches(upcoming_matches)
+        try:
+            model = load_trained_model()
+        except (OSError, ValueError) as exc:
+            logging.exception("The trained ESPN model is missing or invalid")
+            raise HTTPException(
+                status_code=503,
+                detail="Le modèle ESPN n’est pas disponible. Exécutez scripts\\train_espn_model.py.",
+            ) from exc
+
+        results = [analyze_espn_fixture(match, model) for match in upcoming_matches]
         results = PlayedMatchesFilter().filter_out_played_matches(results)
         if not results:
             raise HTTPException(

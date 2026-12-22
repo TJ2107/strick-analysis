@@ -810,6 +810,19 @@
   background: #9dcf9d;
 }
 
+.model-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+  border: 1px solid rgba(118, 227, 202, 0.18);
+  border-radius: 999px;
+  color: #88d9bf;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 .match-date {
   flex: 0 0 auto;
   color: #84918e;
@@ -902,6 +915,28 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
+}
+
+.outcome-row {
+  padding-top: 11px;
+  border-top: 1px solid var(--border);
+}
+
+.model-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #71817c;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.05em;
+}
+
+.model-summary strong {
+  color: #a7c7bc;
+  font-size: 8px;
+  font-weight: 400;
 }
 
 .probability {

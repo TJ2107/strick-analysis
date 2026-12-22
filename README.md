@@ -96,8 +96,10 @@ python main.py
 
 ### Tableau de bord Web (React + FastAPI)
 
-Le tableau de bord Web utilise le moteur d'analyse Python existant et affiche
-uniquement les matchs à venir.
+Le tableau de bord Web affiche uniquement les matchs à venir. En local, l'API
+Python utilise le même modèle hybride ESPN exporté que le Worker Cloudflare;
+générez d'abord `worker/trained-model.js` avec le script d'entraînement décrit
+plus bas.
 
 1. Installer les dépendances Python et lancer l'API depuis la racine du projet :
 
@@ -184,10 +186,42 @@ Après cette connexion, chaque push sur `main` déploie les Workers et le
 frontend sans conteneur ni forfait Workers Paid. Le Durable Object utilise le
 stockage SQLite disponible sur Free.
 
-L'analyse du Worker Cloudflare est volontairement plus légère que l'analyse
-Python locale : elle estime les probabilités à partir de la forme récente
-publiée par ESPN, sans pandas, scikit-learn ni XGBoost. Ces estimations ne sont
-pas un modèle entraîné et ne garantissent pas les résultats.
+Le Worker Cloudflare utilise un modèle hybride entraîné hors ligne à partir des
+résultats ESPN : une forêt aléatoire compacte estime les buts attendus, puis
+combine cette estimation à un modèle de buts de Poisson. Les probabilités de
+Over/Under 2,5, BTTS et 1N2 sont dérivées des buts attendus. Les caractéristiques
+comprennent les buts, la possession, les tirs cadrés, les tirs totaux et les
+fautes des cinq derniers matchs terminés disponibles pour chaque équipe.
+
+Pour collecter les scores ESPN, entraîner le modèle et régénérer son module
+embarqué dans le Worker :
+
+```powershell
+.\.venv\Scripts\python.exe scripts\train_espn_model.py
+```
+
+Le script entraîne le modèle sur les saisons ESPN 2023, 2024 et 2025, utilise
+2022 comme historique de démarrage et ajoute les matchs terminés de l'année
+courante uniquement pour actualiser les statistiques récentes des équipes.
+Les caractéristiques de chaque match d'entraînement ne contiennent que des
+rencontres antérieures; les matchs au même coup d'envoi ne s'influencent pas.
+Une période chronologique sert à régler le poids Poisson/ML et une dernière
+période, distincte, évalue le modèle hybride contre la forêt seule et la
+référence Poisson.
+L'entraînement pondère les compétitions par leur volume pour éviter que les
+calendriers très fournis dominent l'ensemble du modèle.
+Le poids Poisson/ML est calibré sur les marchés Over 2,5, BTTS et 1N2, puis
+évalué sur une période chronologique ultérieure indépendante.
+Les réponses ESPN mises en cache et le rapport de collecte restent sous
+`data/espn_history/` et ne sont pas suivis par Git. Le modèle exporté se trouve
+dans `worker/trained-model.js` et ne nécessite aucune requête supplémentaire
+du Worker à l'exécution.
+
+Les statistiques publiées par ESPN peuvent être absentes pour certaines
+compétitions ou équipes; le modèle utilise alors les moyennes disponibles et
+indique un niveau de confiance réduit pour les équipes sans historique récent.
+Les probabilités sont des estimations statistiques, pas des garanties de
+résultat.
 
 ### Lancement de l'application améliorée
 

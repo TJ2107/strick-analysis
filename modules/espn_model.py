@@ -1,0 +1,215 @@
+"""Inference helpers for the compact ESPN model shared with the Cloudflare Worker."""
+
+from __future__ import annotations
+
+import json
+import math
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+
+MODEL_PATH = Path(__file__).resolve().parents[1] / "worker" / "trained-model.js"
+MODEL_PREFIX = "export const TRAINED_MODEL = "
+MARKETS = (
+    ("+ DE 2,5 BUTS", "prob_over_2_5"),
+    ("- DE 3 BUTS", "prob_under_2_5"),
+    ("BTTS", "prob_btts"),
+)
+
+
+def load_trained_model(path: Path = MODEL_PATH) -> dict[str, Any]:
+    source = path.read_text(encoding="utf-8")
+    if not source.startswith(MODEL_PREFIX):
+        raise ValueError(f"{path} does not contain an exported ESPN model.")
+    payload = source[len(MODEL_PREFIX):].strip()
+    if not payload.endswith(";"):
+        raise ValueError(f"{path} has an incomplete ESPN model export.")
+    model = json.loads(payload[:-1])
+    if not model.get("forests", {}).get("home") or not model.get("forests", {}).get("away"):
+        raise ValueError(f"{path} does not contain both trained goal models.")
+    blend_weights = model.get("blend_weights", {})
+    if any(
+        not isinstance(blend_weights.get(side), (int, float))
+        or not 0 <= blend_weights[side] <= 1
+        for side in ("home", "away")
+    ):
+        raise ValueError(f"{path} does not contain valid Poisson/ML blend weights.")
+    return model
+
+
+def _team_features(
+    team_id: Any,
+    side: str,
+    league: dict[str, Any],
+    model: dict[str, Any],
+) -> tuple[list[float], int]:
+    team = model["teams"].get(str(team_id or ""))
+    if team and len(team.get("stats", [])) == 6:
+        return team["stats"], int(team.get("matches", 0))
+
+    home_goals = league.get("home", model["global_baseline"]["home"])
+    away_goals = league.get("away", model["global_baseline"]["away"])
+    if side == "home":
+        return [home_goals, away_goals, 50.0, 4.0, 12.0, 12.0], 0
+    return [away_goals, home_goals, 50.0, 3.8, 11.0, 13.0], 0
+
+
+def _predict_forest(forest: list[dict[str, Any]], features: list[float]) -> float:
+    predictions = []
+    for tree in forest:
+        node = 0
+        while tree["left"][node] != -1:
+            feature_index = tree["feature"][node]
+            node = (
+                tree["left"][node]
+                if features[feature_index] <= tree["threshold"][node]
+                else tree["right"][node]
+            )
+        predictions.append(tree["value"][node])
+    return sum(predictions) / len(predictions)
+
+
+def _poisson_distribution(expected_goals: float) -> list[float]:
+    probabilities = [math.exp(-expected_goals)]
+    cumulative = probabilities[0]
+    for goals in range(1, 33):
+        if cumulative >= 1 - 1e-12:
+            break
+        probability = probabilities[-1] * expected_goals / goals
+        probabilities.append(probability)
+        cumulative += probability
+    return probabilities
+
+
+def _one_x_two(home_expected: float, away_expected: float) -> tuple[float, float, float]:
+    home = _poisson_distribution(home_expected)
+    away = _poisson_distribution(away_expected)
+    home_win = 0.0
+    draw = 0.0
+    away_win = 0.0
+    for home_goals, home_probability in enumerate(home):
+        for away_goals, away_probability in enumerate(away):
+            probability = home_probability * away_probability
+            if home_goals > away_goals:
+                home_win += probability
+            elif home_goals < away_goals:
+                away_win += probability
+            else:
+                draw += probability
+    total = home_win + draw + away_win
+    return home_win / total, draw / total, away_win / total
+
+
+def _localized_match_day(match_date: str) -> str:
+    parsed = date.fromisoformat(match_date)
+    weekdays = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+    months = (
+        "janvier", "février", "mars", "avril", "mai", "juin",
+        "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+    )
+    return f"{weekdays[parsed.weekday()]} {parsed.day} {months[parsed.month - 1]} {parsed.year}"
+
+
+def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
+    league = model["leagues"].get(match.get("league_id", ""), {})
+    home_features, home_matches = _team_features(
+        match.get("home_team_id"), "home", league, model
+    )
+    away_features, away_matches = _team_features(
+        match.get("away_team_id"), "away", league, model
+    )
+    features = [
+        *home_features,
+        *away_features,
+        league.get("home", model["global_baseline"]["home"]),
+        league.get("away", model["global_baseline"]["away"]),
+    ]
+    poisson_home = max(
+        0.2,
+        min(4.5, features[0] * features[7] / max(features[12], 0.2)),
+    )
+    poisson_away = max(
+        0.2,
+        min(4.5, features[6] * features[1] / max(features[13], 0.2)),
+    )
+    expected_home = max(
+        0.2,
+        min(
+            4.5,
+            model["blend_weights"]["home"] * _predict_forest(model["forests"]["home"], features)
+            + (1 - model["blend_weights"]["home"]) * poisson_home,
+        ),
+    )
+    expected_away = max(
+        0.2,
+        min(
+            4.5,
+            model["blend_weights"]["away"] * _predict_forest(model["forests"]["away"], features)
+            + (1 - model["blend_weights"]["away"]) * poisson_away,
+        ),
+    )
+
+    expected_total = expected_home + expected_away
+    probability_zero = math.exp(-expected_total)
+    probability_one = probability_zero * expected_total
+    probability_two = probability_one * expected_total / 2
+    prob_over = max(0.0, min(1.0, 1 - probability_zero - probability_one - probability_two))
+    prob_under = 1 - prob_over
+    prob_btts = (1 - math.exp(-expected_home)) * (1 - math.exp(-expected_away))
+    prob_home_win, prob_draw, prob_away_win = _one_x_two(expected_home, expected_away)
+
+    entropy = -sum(
+        probability * math.log(probability)
+        for probability in (prob_home_win, prob_draw, prob_away_win)
+        if probability > 0
+    )
+    coverage = (
+        min(home_matches, 5) / 5 + min(away_matches, 5) / 5
+    ) / 2
+    confidence = round(
+        max(0.0, min(10.0, 10 * (1 - entropy / math.log(3)) * (0.5 + 0.5 * coverage))),
+        1,
+    )
+    market_probabilities = {
+        "prob_over_2_5": prob_over,
+        "prob_under_2_5": prob_under,
+        "prob_btts": prob_btts,
+    }
+    recommendation, recommendation_key = max(
+        MARKETS,
+        key=lambda market: market_probabilities[market[1]],
+    )
+    if market_probabilities[recommendation_key] < 0.6:
+        recommendation = "No Bet"
+
+    match_time = str(match.get("match_time", ""))
+    try:
+        hour = int(match_time[:2])
+    except ValueError:
+        hour = -1
+    time_factor = (
+        "Horaire non défini" if hour < 0
+        else "Soirée - Ambiance électrique" if hour >= 20
+        else "Fin d'après-midi - Bon timing" if hour >= 17
+        else "Après-midi - Match classique" if hour >= 15
+        else "Matinée - Match calme"
+    )
+
+    return {
+        **match,
+        "prob_under_2_5": round(prob_under, 2),
+        "prob_over_2_5": round(prob_over, 2),
+        "prob_btts": round(prob_btts, 2),
+        "prob_home_win": round(prob_home_win, 2),
+        "prob_draw": round(prob_draw, 2),
+        "prob_away_win": round(prob_away_win, 2),
+        "expected_home_goals": round(expected_home, 2),
+        "expected_away_goals": round(expected_away, 2),
+        "confidence": confidence,
+        "bet": recommendation,
+        "model_version": model["version"],
+        "match_day": _localized_match_day(str(match["match_date"])),
+        "time_factor": time_factor,
+        "analysis_status": "ESPN_HYBRID_ML_POISSON",
+    }
