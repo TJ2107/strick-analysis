@@ -171,6 +171,11 @@ un projet Workers Builds distinct dans le même dépôt.
 Le tableau de bord propose aussi les filtres par date (aujourd’hui, demain,
 week-end et semaine) et par confédération. Les dates et horaires affichés
 correspondent au fuseau horaire local du navigateur.
+Les boutons **Partager** et **Carte PNG** utilisent la période et les filtres
+actifs pour créer une ou plusieurs images récapitulatives avec les probabilités
+des rencontres. Le partage natif inclut les images lorsque le navigateur le
+permet; sinon, le résumé texte est partagé ou copié et les PNG restent
+téléchargeables séparément.
 
 #### Installation et utilisation hors ligne
 

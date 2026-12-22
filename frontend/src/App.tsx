@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
+import { createAnalysisCardFiles, formatAnalysisShareText } from './share-analysis'
 import './App.css'
 
 interface Match {
@@ -348,6 +349,9 @@ function App() {
   const [trainingStatus, setTrainingStatus] = useState<ModelTrainingStatus | null>(null)
   const [trainingStatusError, setTrainingStatusError] = useState('')
   const [trainingNotice, setTrainingNotice] = useState<ModelTrainingStatus | null>(null)
+  const [sharingAnalyses, setSharingAnalyses] = useState(false)
+  const [shareFeedback, setShareFeedback] = useState('')
+  const [shareError, setShareError] = useState('')
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
@@ -416,6 +420,93 @@ function App() {
     } catch (notificationError) {
       console.error('Impossible d’activer les notifications navigateur.', notificationError)
       setTrainingStatusError('Impossible d’activer les notifications navigateur.')
+    }
+  }
+
+  function getShareMatches() {
+    return filteredMatches.map((match) => ({
+      ...match,
+      kickoff_label: kickoff(match),
+    }))
+  }
+
+  async function shareAnalysisCards() {
+    setSharingAnalyses(true)
+    setShareFeedback('')
+    setShareError('')
+    try {
+      const period = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)
+      const periodLabel = period?.label ?? 'Période sélectionnée'
+      const shareMatches = getShareMatches()
+      const text = formatAnalysisShareText(shareMatches, periodLabel)
+      const files = await createAnalysisCardFiles(shareMatches, periodLabel, selectedPeriod)
+      const title = `Strick Analysis · ${periodLabel}`
+
+      if (typeof navigator.share === 'function') {
+        if (navigator.canShare?.({ files })) {
+          await navigator.share({ title, text, files })
+          setShareFeedback('Carte(s) d’analyse partagée(s).')
+        } else {
+          await navigator.share({ title, text, url: window.location.origin })
+          setShareFeedback('Résumé partagé. Téléchargez les PNG pour joindre les cartes en image.')
+        }
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        setShareFeedback('Résumé copié. Téléchargez les PNG pour joindre les cartes en image.')
+      } else {
+        throw new Error('Partage indisponible dans ce navigateur. Téléchargez les cartes PNG.')
+      }
+    } catch (shareRequestError) {
+      if (shareRequestError instanceof DOMException && shareRequestError.name === 'AbortError') {
+        return
+      }
+      setShareError(
+        shareRequestError instanceof Error
+          ? shareRequestError.message
+          : 'Impossible de partager ces analyses.',
+      )
+    } finally {
+      setSharingAnalyses(false)
+    }
+  }
+
+  async function downloadAnalysisCards() {
+    setSharingAnalyses(true)
+    setShareFeedback('')
+    setShareError('')
+    try {
+      const period = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)
+      const periodLabel = period?.label ?? 'Période sélectionnée'
+      const files = await createAnalysisCardFiles(
+        getShareMatches(),
+        periodLabel,
+        selectedPeriod,
+      )
+      files.forEach((file, index) => {
+        const url = URL.createObjectURL(file)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = file.name
+        document.body.append(link)
+        window.setTimeout(() => {
+          link.click()
+          link.remove()
+          window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+        }, index * 250)
+      })
+      setShareFeedback(
+        files.length > 1
+          ? `${files.length} cartes PNG préparées pour le téléchargement.`
+          : 'Carte PNG préparée pour le téléchargement.',
+      )
+    } catch (downloadError) {
+      setShareError(
+        downloadError instanceof Error
+          ? downloadError.message
+          : 'Impossible de télécharger la carte.',
+      )
+    } finally {
+      setSharingAnalyses(false)
     }
   }
 
@@ -815,19 +906,47 @@ function App() {
               </div>
             </div>
 
-            <div className="period-filters" role="group" aria-label="Filtrer par période">
-              {PERIOD_OPTIONS.map((option) => (
+            <div className="period-toolbar">
+              <div className="period-filters" role="group" aria-label="Filtrer par période">
+                {PERIOD_OPTIONS.map((option) => (
+                  <button
+                    className="period-filter"
+                    type="button"
+                    key={option.value}
+                    aria-pressed={selectedPeriod === option.value}
+                    onClick={() => setSelectedPeriod(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <div className="analysis-share-actions">
                 <button
-                  className="period-filter"
+                  className="share-analysis-button"
                   type="button"
-                  key={option.value}
-                  aria-pressed={selectedPeriod === option.value}
-                  onClick={() => setSelectedPeriod(option.value)}
+                  onClick={() => void shareAnalysisCards()}
+                  disabled={sharingAnalyses || loading || filteredMatches.length === 0}
                 >
-                  {option.label}
+                  {sharingAnalyses ? 'Préparation…' : '↗ Partager'}
                 </button>
-              ))}
+                <button
+                  className="download-analysis-button"
+                  type="button"
+                  onClick={() => void downloadAnalysisCards()}
+                  disabled={sharingAnalyses || loading || filteredMatches.length === 0}
+                >
+                  ↓ Carte PNG
+                </button>
+              </div>
             </div>
+            {(shareFeedback || shareError) && (
+              <p
+                className={`share-feedback${shareError ? ' error' : ''}`}
+                role={shareError ? 'alert' : 'status'}
+              >
+                {shareError || shareFeedback}
+              </p>
+            )}
 
             <div className="filters">
               <label className="search-field">
@@ -1192,6 +1311,7 @@ function App() {
           <footer className="page-footer">
             <span>STRICK ANALYSIS <span className="footer-separator">·</span> ANALYSE DE MATCHS</span>
             <span>Les indicateurs sont informatifs et ne constituent pas un conseil financier.</span>
+            <span>© Empreintes Technologies 2026</span>
           </footer>
         </div>
       </main>

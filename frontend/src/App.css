@@ -977,7 +977,63 @@
   display: flex;
   flex-wrap: wrap;
   gap: 7px;
+  margin: 0;
+}
+
+.period-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 19px 0 11px;
+}
+
+.analysis-share-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 7px;
+}
+
+.share-analysis-button,
+.download-analysis-button {
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid rgba(118, 227, 202, 0.27);
+  border-radius: 7px;
+  background: rgba(118, 227, 202, 0.09);
+  color: #b6f1e2;
+  cursor: pointer;
+  font-size: 10px;
+  transition: 160ms ease;
+}
+
+.download-analysis-button {
+  border-color: rgba(218, 242, 235, 0.13);
+  background: #0d1415;
+  color: #a1afac;
+}
+
+.share-analysis-button:hover:not(:disabled),
+.download-analysis-button:hover:not(:disabled) {
+  border-color: rgba(118, 227, 202, 0.58);
+  background: rgba(118, 227, 202, 0.15);
+  color: #b6f1e2;
+}
+
+.share-analysis-button:disabled,
+.download-analysis-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.share-feedback {
+  margin: -2px 0 12px;
+  color: #b6f1e2;
+  font-size: 11px;
+}
+
+.share-feedback.error {
+  color: #ffc0ad;
 }
 
 .period-filter {
@@ -1732,6 +1788,7 @@
 .page-footer {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 15px;
   margin-top: 28px;
   padding: 17px 0 22px;
@@ -2012,6 +2069,22 @@
 
   .matches-section {
     padding-top: 31px;
+  }
+
+  .period-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .analysis-share-actions {
+    width: 100%;
+  }
+
+  .share-analysis-button,
+  .download-analysis-button {
+    flex: 1;
+    min-width: 0;
   }
 
   .filters {
