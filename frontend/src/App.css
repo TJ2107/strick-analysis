@@ -749,6 +749,85 @@
   color: #e8f1ee;
 }
 
+.mobile-filter-select {
+  display: none;
+  min-width: 0;
+  width: 100%;
+}
+
+.filter-select-trigger {
+  display: flex;
+  width: 100%;
+  height: 39px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 11px;
+  border: 1px solid rgba(218, 242, 235, 0.1);
+  border-radius: 7px;
+  background: #0d1415;
+  color: #c7d4d0;
+  cursor: pointer;
+  font-size: 11px;
+  text-align: left;
+}
+
+.filter-select-trigger[aria-expanded='true'],
+.filter-select-trigger:focus-visible {
+  border-color: rgba(118, 227, 202, 0.5);
+}
+
+.filter-select-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-select-chevron {
+  flex: 0 0 auto;
+  color: var(--cyan);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.filter-select-options {
+  display: grid;
+  max-height: min(45vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 6px;
+  border: 1px solid rgba(118, 227, 202, 0.18);
+  border-radius: 7px;
+  background: #111a1b;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.filter-select-option {
+  min-width: 0;
+  min-height: 39px;
+  padding: 9px 11px;
+  border: 0;
+  border-bottom: 1px solid rgba(218, 242, 235, 0.06);
+  background: transparent;
+  color: #aebbb7;
+  cursor: pointer;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
+.filter-select-option:last-child {
+  border-bottom: 0;
+}
+
+.filter-select-option:hover,
+.filter-select-option[aria-pressed='true'] {
+  background: rgba(118, 227, 202, 0.1);
+  color: #b6f1e2;
+}
+
 .match-list {
   display: grid;
   gap: 9px;
@@ -1463,11 +1542,21 @@
 
   .search-field,
   .history-toolbar .search-field,
+  .mobile-filter-select,
+  .filter-select-trigger,
   .league-select-label,
   .league-select-label select,
   .confederation-select-label,
   .confederation-select-label select {
     width: 100%;
+  }
+
+  .native-filter-select {
+    display: none;
+  }
+
+  .mobile-filter-select {
+    display: block;
   }
 
   .section-heading h2 {

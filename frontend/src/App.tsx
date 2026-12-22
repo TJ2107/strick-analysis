@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
 import './App.css'
 
@@ -35,6 +35,19 @@ interface MatchHistoryResponse {
   matches: Match[]
   count: number
   last_updated: string | null
+}
+
+interface FilterOption {
+  value: string
+  label: string
+}
+
+interface FilterSelectProps {
+  label: string
+  className: string
+  value: string
+  options: FilterOption[]
+  onChange: (value: string) => void
 }
 
 interface InstallPromptEvent extends Event {
@@ -518,30 +531,29 @@ function App() {
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </label>
-              <label className="league-select-label">
-                <span className="sr-only">Filtrer par compétition</span>
-                <select
-                  value={selectedLeague}
-                  onChange={(event) => setSelectedLeague(event.target.value)}
-                >
-                  <option value="all">Toutes les compétitions</option>
-                  {competitions.map((competition) => (
-                    <option key={competition.id} value={competition.id}>{competition.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="confederation-select-label">
-                <span className="sr-only">Filtrer par confédération</span>
-                <select
-                  value={selectedConfederation}
-                  onChange={(event) => setSelectedConfederation(event.target.value)}
-                >
-                  <option value="all">Toutes les confédérations</option>
-                  {CONFEDERATION_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
+              <FilterSelect
+                label="Filtrer par compétition"
+                className="league-select-label"
+                value={selectedLeague}
+                options={[
+                  { value: 'all', label: 'Toutes les compétitions' },
+                  ...competitions.map((competition) => ({
+                    value: competition.id,
+                    label: competition.name,
+                  })),
+                ]}
+                onChange={setSelectedLeague}
+              />
+              <FilterSelect
+                label="Filtrer par confédération"
+                className="confederation-select-label"
+                value={selectedConfederation}
+                options={[
+                  { value: 'all', label: 'Toutes les confédérations' },
+                  ...CONFEDERATION_OPTIONS,
+                ]}
+                onChange={setSelectedConfederation}
+              />
             </div>
 
             {error && (
@@ -688,6 +700,95 @@ function App() {
         </div>
       </main>
     </div>
+  )
+}
+
+function FilterSelect({ label, className, value, options, onChange }: FilterSelectProps) {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const panelId = useId()
+  const selectedOption = options.find((option) => option.value === value) ?? options[0]
+
+  useEffect(() => {
+    if (!open) return
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !containerRef.current?.contains(event.target)
+      ) {
+        setOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [open])
+
+  return (
+    <>
+      <label className={`${className} native-filter-select`}>
+        <span className="sr-only">{label}</span>
+        <select
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <div className="mobile-filter-select" ref={containerRef}>
+        <button
+          aria-label={`${label} : ${selectedOption.label}`}
+          aria-expanded={open}
+          aria-controls={panelId}
+          className="filter-select-trigger"
+          ref={triggerRef}
+          type="button"
+          onClick={() => setOpen((isOpen) => !isOpen)}
+        >
+          <span className="filter-select-value">{selectedOption.label}</span>
+          <span className="filter-select-chevron" aria-hidden="true">⌄</span>
+        </button>
+        {open && (
+          <div
+            aria-label={label}
+            className="filter-select-options"
+            id={panelId}
+            role="group"
+          >
+            {options.map((option) => (
+              <button
+                aria-pressed={option.value === value}
+                className="filter-select-option"
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  onChange(option.value)
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
   )
 }
 
