@@ -21,8 +21,93 @@ interface Match {
   prob_away_win?: number
   expected_home_goals?: number
   expected_away_goals?: number
+  result_status?: string
+  home_score?: number | string
+  away_score?: number | string
   bet?: string
   analysis_status?: string
+  home_form?: string
+  away_form?: string
+  venue?: string
+  venue_name?: string
+  venue_city?: string
+  venue_country?: string
+  data_coverage?: MatchDataCoverage
+}
+
+interface TeamDataCoverage {
+  recent_matches: number
+  window: number
+  venue_matches: number
+  venue_window: number
+  detailed_stats_matches: number
+  available_stats_matches: number
+  used_fallback: boolean
+  data_through?: string | null
+}
+
+interface MatchDataCoverage {
+  data_through?: string | null
+  home_team: TeamDataCoverage
+  away_team: TeamDataCoverage
+  used_fallback: boolean
+}
+
+interface CalibrationBin {
+  lower: number
+  upper: number
+  count: number
+  mean_predicted: number
+  observed_rate: number
+}
+
+interface ModelMetrics {
+  model_version: string
+  completed_count: number
+  brier_1x2_count: number
+  log_loss_1x2_count: number
+  brier_over_2_5_count: number
+  brier_btts_count: number
+  brier_1x2: number | null
+  log_loss_1x2: number | null
+  brier_over_2_5: number | null
+  brier_btts: number | null
+  calibration_over_2_5: CalibrationBin[]
+}
+
+interface CompetitionScoreMetrics {
+  brier_1x2: number | null
+  log_loss_1x2: number | null
+  brier_over_2_5: number | null
+  brier_btts: number | null
+}
+
+interface CompetitionMetrics {
+  model_version: string
+  league_id: string
+  league: string
+  completed_count: number
+  comparison_count: number
+  minimum_history_matches: number
+  minimum_review_samples: number
+  model: CompetitionScoreMetrics
+  league_average: CompetitionScoreMetrics & {
+    average_home_goals: number | null
+    average_away_goals: number | null
+  }
+}
+
+interface PredictionMetrics {
+  completed_count: number
+  models: ModelMetrics[]
+  competition_metrics?: CompetitionMetrics[]
+}
+
+interface ResultSync {
+  checked: number
+  failed: number
+  completed: number
+  pending: number
 }
 
 interface MatchResponse {
@@ -35,6 +120,8 @@ interface MatchHistoryResponse {
   matches: Match[]
   count: number
   last_updated: string | null
+  metrics?: PredictionMetrics
+  result_sync?: ResultSync
 }
 
 interface FilterOption {
@@ -134,6 +221,31 @@ function percentage(value: number | undefined) {
   return `${Math.round(value <= 1 ? value * 100 : value)}%`
 }
 
+function metricValue(value: number | null) {
+  return value === null ? '—' : value.toFixed(3)
+}
+
+function coverageDate(value?: string | null) {
+  if (!value) return 'date inconnue'
+  const date = new Date(`${value.slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(date.getTime())
+    ? 'date inconnue'
+    : date.toLocaleDateString('fr-FR', { timeZone: 'UTC' })
+}
+
+function formOutcomes(form?: string) {
+  const outcomes: Record<string, { label: string; tone: string; title: string }> = {
+    W: { label: 'V', tone: 'win', title: 'Victoire' },
+    D: { label: 'N', tone: 'draw', title: 'Nul' },
+    L: { label: 'D', tone: 'loss', title: 'Défaite' },
+  }
+  if (!form || !/^[WDL]{1,10}$/i.test(form)) return []
+  return [...form.toUpperCase()].map((result, index) => ({
+    ...outcomes[result],
+    key: `${result}-${index}`,
+  }))
+}
+
 function kickoff(match: Match) {
   if (!match.match_date || match.match_date === 'TBD') return 'Date à confirmer'
 
@@ -169,6 +281,8 @@ function updatedLabel(value: string | null) {
 function App() {
   const [matches, setMatches] = useState<Match[]>([])
   const [historyMatches, setHistoryMatches] = useState<Match[]>([])
+  const [historyMetrics, setHistoryMetrics] = useState<PredictionMetrics | null>(null)
+  const [resultSync, setResultSync] = useState<ResultSync | null>(null)
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [historySearch, setHistorySearch] = useState('')
@@ -191,6 +305,8 @@ function App() {
     try {
       const result = await fetchMatchHistory()
       setHistoryMatches(result.matches)
+      setHistoryMetrics(result.metrics ?? null)
+      setResultSync(result.result_sync ?? null)
       setVisibleHistoryCount(20)
     } catch (historyRequestError) {
       setHistoryError(
@@ -264,6 +380,8 @@ function App() {
       .then((result) => {
         if (active) {
           setHistoryMatches(result.matches)
+          setHistoryMetrics(result.metrics ?? null)
+          setResultSync(result.result_sync ?? null)
           setVisibleHistoryCount(20)
         }
       })
@@ -359,6 +477,7 @@ function App() {
     ? matches.reduce((total, match) => total + (Number(match.confidence) || 0), 0) /
       matches.length
     : 0
+  const primaryHistoryMetrics = historyMetrics?.models[0] ?? null
 
   return (
     <div className="app-shell">
@@ -611,13 +730,201 @@ function App() {
                 <div className="eyebrow section-eyebrow"><span /> ARCHIVES DES RENCONTRES</div>
                 <h2>Historique des pronostics</h2>
                 <p className="section-subtitle">
-                  Les propositions sont conservées telles qu’elles ont été calculées avant le coup d’envoi.
+                  Les pronostics restent inchangés et sont comparés aux scores finaux ESPN.
                 </p>
               </div>
               <div className="result-count">
                 <span>{historyMatches.length.toString().padStart(2, '0')}</span>
                 <span>ARCHIVÉS</span>
               </div>
+            </div>
+
+            <div className="history-evaluation" aria-label="Évaluation des pronostics">
+              <div className="history-evaluation-heading">
+                <div>
+                  <div className="eyebrow">QUALITÉ DES PRÉDICTIONS</div>
+                  <p>
+                    {historyMetrics?.completed_count ?? 0} matchs terminés évalués
+                    {primaryHistoryMetrics && ` · ${primaryHistoryMetrics.model_version}`}
+                  </p>
+                </div>
+                {resultSync && (
+                  <span className="result-sync-status">
+                    {resultSync.failed
+                      ? `${resultSync.failed} échec(s) · ${resultSync.pending} en attente`
+                      : `${resultSync.checked} match(s) vérifié(s) · ${resultSync.pending} en attente`}
+                  </span>
+                )}
+              </div>
+
+              {primaryHistoryMetrics ? (
+                <>
+                  <div className="evaluation-metrics">
+                    <EvaluationMetric
+                      label="Brier 1N2 · somme"
+                      value={primaryHistoryMetrics.brier_1x2}
+                      samples={primaryHistoryMetrics.brier_1x2_count}
+                    />
+                    <EvaluationMetric
+                      label="Perte log. 1N2"
+                      value={primaryHistoryMetrics.log_loss_1x2}
+                      samples={primaryHistoryMetrics.log_loss_1x2_count}
+                    />
+                    <EvaluationMetric
+                      label="Brier +2,5 buts"
+                      value={primaryHistoryMetrics.brier_over_2_5}
+                      samples={primaryHistoryMetrics.brier_over_2_5_count}
+                    />
+                    <EvaluationMetric
+                      label="Brier BTTS"
+                      value={primaryHistoryMetrics.brier_btts}
+                      samples={primaryHistoryMetrics.brier_btts_count}
+                    />
+                  </div>
+                  <div className="calibration-chart">
+                    <div className="calibration-heading">
+                      <strong>Calibration · plus de 2,5 buts</strong>
+                      <span>Barre : observé · trait : prédit</span>
+                    </div>
+                    {primaryHistoryMetrics.calibration_over_2_5.length ? (
+                      primaryHistoryMetrics.calibration_over_2_5.map((bin) => (
+                        <div className="calibration-row" key={`${bin.lower}-${bin.upper}`}>
+                          <span className="calibration-range">
+                            {Math.round(bin.lower * 100)}–{Math.round(bin.upper * 100)}%
+                          </span>
+                          <div
+                            className="calibration-track"
+                            aria-label={`Prédit ${Math.round(bin.mean_predicted * 100)} %, observé ${Math.round(bin.observed_rate * 100)} %`}
+                          >
+                            <span
+                              className="calibration-observed"
+                              style={{ width: `${bin.observed_rate * 100}%` }}
+                            />
+                            <span
+                              className="calibration-predicted"
+                              style={{ left: `${bin.mean_predicted * 100}%` }}
+                            />
+                          </div>
+                          <span className="calibration-observation">
+                            {Math.round(bin.observed_rate * 100)}% · n={bin.count}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="calibration-empty">Pas encore assez de résultats pour établir la courbe.</p>
+                    )}
+                  </div>
+                  <p className="evaluation-note">
+                    Les scores Brier et la perte logarithmique sont meilleurs lorsqu’ils sont plus faibles.
+                    Le Brier 1N2 est la somme des erreurs sur les trois issues. Les résultats sont séparés par version.
+                  </p>
+                  {historyMetrics?.models.slice(1).map((model) => (
+                    <div className="evaluation-version-row" key={model.model_version}>
+                      <strong>{model.model_version}</strong>
+                      <span>n={model.completed_count}</span>
+                      <span>Brier 1N2 : {model.brier_1x2?.toFixed(3) ?? '—'}</span>
+                      <span>Perte log. : {model.log_loss_1x2?.toFixed(3) ?? '—'}</span>
+                    </div>
+                  ))}
+                  {historyMetrics?.competition_metrics?.length ? (
+                    <details className="competition-evaluation">
+                      <summary>
+                        Évaluation par compétition · {historyMetrics.competition_metrics.length}
+                      </summary>
+                      <p className="competition-evaluation-note">
+                        Référence Poisson calculée avant chaque match à partir des buts moyens des rencontres
+                        ESPN antérieures de la compétition (minimum {historyMetrics.competition_metrics[0].minimum_history_matches}).
+                        Valeurs affichées dans l’ordre modèle / moyenne de ligue et comparées sur les mêmes matchs.
+                        Aucun réajustement automatique n’est appliqué ;
+                        les petits échantillons ne suffisent pas à modifier un modèle.
+                      </p>
+                      <div className="competition-evaluation-list">
+                        {[...historyMetrics.competition_metrics]
+                          .sort((first, second) =>
+                            second.completed_count - first.completed_count ||
+                            first.league.localeCompare(second.league),
+                          )
+                          .map((competition) => (
+                            <article
+                              className="competition-evaluation-row"
+                              key={`${competition.model_version}-${competition.league_id || competition.league}`}
+                            >
+                              <div className="competition-evaluation-meta">
+                                <strong>{competition.league}</strong>
+                                <span>
+                                  {competition.model_version} · {competition.completed_count} terminés
+                                  {' · comparables '}
+                                  {competition.comparison_count}
+                                </span>
+                              </div>
+                              {competition.comparison_count > 0 ? (
+                                <div className="competition-score-grid">
+                                  <div>
+                                    <span>Brier 1N2</span>
+                                    <strong>
+                                      {metricValue(competition.model.brier_1x2)}
+                                      {' / '}
+                                      {metricValue(competition.league_average.brier_1x2)}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Perte log. 1N2</span>
+                                    <strong>
+                                      {metricValue(competition.model.log_loss_1x2)}
+                                      {' / '}
+                                      {metricValue(competition.league_average.log_loss_1x2)}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Brier +2,5</span>
+                                    <strong>
+                                      {metricValue(competition.model.brier_over_2_5)}
+                                      {' / '}
+                                      {metricValue(competition.league_average.brier_over_2_5)}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Brier BTTS</span>
+                                    <strong>
+                                      {metricValue(competition.model.brier_btts)}
+                                      {' / '}
+                                      {metricValue(competition.league_average.brier_btts)}
+                                    </strong>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="competition-evaluation-status">
+                                  Référence indisponible : {competition.minimum_history_matches} résultats antérieurs
+                                  archivés sont requis.
+                                </p>
+                              )}
+                              {competition.comparison_count > 0 &&
+                                competition.comparison_count < competition.minimum_review_samples && (
+                                  <p className="competition-evaluation-status">
+                                    Échantillon encore limité (n={competition.comparison_count} /{' '}
+                                    {competition.minimum_review_samples}) ; ne pas en déduire un réajustement.
+                                  </p>
+                                )}
+                              {competition.comparison_count >= competition.minimum_review_samples && (
+                                <p className="competition-evaluation-status">
+                                  Valeurs modèle / moyenne de ligue · buts moyens de référence:{' '}
+                                  {competition.league_average.average_home_goals?.toFixed(2) ?? '—'}
+                                  {' – '}
+                                  {competition.league_average.average_away_goals?.toFixed(2) ?? '—'}.
+                                </p>
+                              )}
+                            </article>
+                          ))}
+                      </div>
+                    </details>
+                  ) : null}
+                </>
+              ) : (
+                <p className="evaluation-empty">
+                  Les scores finaux ESPN sont synchronisés par lots. Les métriques apparaîtront dès qu’un
+                  match archivé aura un résultat final et des probabilités enregistrées.
+                </p>
+              )}
             </div>
 
             <div className="history-toolbar">
@@ -638,7 +945,7 @@ function App() {
                 disabled={historyLoading}
               >
                 <span className={historyLoading ? 'refresh-icon spinning' : 'refresh-icon'}>↻</span>
-                {historyLoading ? 'Chargement…' : 'Actualiser l’historique'}
+                {historyLoading ? 'Synchronisation…' : 'Synchroniser les scores'}
               </button>
             </div>
 
@@ -799,6 +1106,14 @@ function MatchCard({ match, index, archived = false }: {
 }) {
   const confidence = Math.min(10, Math.max(0, Number(match.confidence) || 0))
   const confidenceTone = confidence >= 7 ? 'high' : confidence >= 5 ? 'medium' : 'low'
+  const dataCoverage = match.data_coverage
+  const homeForm = formOutcomes(match.home_form)
+  const awayForm = formOutcomes(match.away_form)
+  const venueName = String(match.venue_name ?? match.venue ?? '').trim()
+  const venueLocation = [
+    /^unknown venue$/i.test(venueName) ? '' : venueName,
+    [match.venue_city, match.venue_country].filter(Boolean).join(', '),
+  ].filter(Boolean).join(' · ')
   const initials = (name: string) =>
     name
       .split(/\s+/)
@@ -834,13 +1149,76 @@ function MatchCard({ match, index, archived = false }: {
             <strong>{match.home_team}</strong>
             <span className="home-label">DOMICILE</span>
           </div>
-          <span className="versus">VS</span>
+          <span
+            className={`versus${archived && match.result_status === 'FINAL' ? ' final-score' : ''}`}
+            aria-label={archived && match.result_status === 'FINAL' ? 'Score final' : undefined}
+          >
+            {archived &&
+            match.result_status === 'FINAL' &&
+            Number.isFinite(Number(match.home_score)) &&
+            Number.isFinite(Number(match.away_score))
+              ? `${match.home_score} – ${match.away_score}`
+              : 'VS'}
+          </span>
           <div className="team team-away">
             <span className="team-badge">{initials(match.away_team)}</span>
             <strong>{match.away_team}</strong>
             <span className="home-label">EXTÉRIEUR</span>
           </div>
         </div>
+        <details className="match-context">
+          <summary>
+            <span>CONTEXTE ESPN</span>
+            <small>
+              {homeForm.length || awayForm.length
+                ? 'Forme disponible'
+                : venueLocation
+                  ? 'Lieu disponible'
+                  : 'Données limitées'}
+            </small>
+          </summary>
+          <div className="match-context-content">
+            {homeForm.length > 0 && (
+              <div className="match-context-form">
+                <span>{match.home_team}</span>
+                <div className="form-outcomes">
+                  {homeForm.map((outcome) => (
+                    <span
+                      className={`form-outcome ${outcome.tone}`}
+                      key={outcome.key}
+                      title={outcome.title}
+                    >
+                      {outcome.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {awayForm.length > 0 && (
+              <div className="match-context-form">
+                <span>{match.away_team}</span>
+                <div className="form-outcomes">
+                  {awayForm.map((outcome) => (
+                    <span
+                      className={`form-outcome ${outcome.tone}`}
+                      key={outcome.key}
+                      title={outcome.title}
+                    >
+                      {outcome.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {venueLocation && <span className="match-context-venue">Stade · {venueLocation}</span>}
+            {!homeForm.length && !awayForm.length && !venueLocation && (
+              <span className="context-limitation">Aucune forme ou information de stade disponible pour ce match.</span>
+            )}
+            <span className="context-limitation">
+              Compositions, absences, repos, déplacements détaillés et météo ne sont pas fournis par le flux ESPN utilisé.
+            </span>
+          </div>
+        </details>
         <div className="recommendation">
           <span className="recommendation-mark">↗</span>
           <span>{match.bet || 'Analyse disponible'}</span>
@@ -864,6 +1242,46 @@ function MatchCard({ match, index, archived = false }: {
             <strong>{match.expected_home_goals?.toFixed(2)} – {match.expected_away_goals?.toFixed(2)}</strong>
           </div>
         )}
+        {dataCoverage && (
+          <div className="analysis-coverage">
+            <span className="analysis-coverage-title">COUVERTURE DES DONNÉES ESPN</span>
+            <span>
+              Dom. {dataCoverage.home_team.recent_matches}/{dataCoverage.home_team.window}
+              {' · domicile '}
+              {dataCoverage.home_team.venue_matches}/{dataCoverage.home_team.venue_window}
+              {' · stats complètes '}
+              {dataCoverage.home_team.detailed_stats_matches}/{dataCoverage.home_team.window}
+              {' (stats présentes '}
+              {dataCoverage.home_team.available_stats_matches}/{dataCoverage.home_team.window}
+              {')'}
+              {' · au '}
+              {coverageDate(dataCoverage.home_team.data_through ?? dataCoverage.data_through)}
+            </span>
+            <span>
+              Ext. {dataCoverage.away_team.recent_matches}/{dataCoverage.away_team.window}
+              {' · extérieur '}
+              {dataCoverage.away_team.venue_matches}/{dataCoverage.away_team.venue_window}
+              {' · stats complètes '}
+              {dataCoverage.away_team.detailed_stats_matches}/{dataCoverage.away_team.window}
+              {' (stats présentes '}
+              {dataCoverage.away_team.available_stats_matches}/{dataCoverage.away_team.window}
+              {')'}
+              {' · au '}
+              {coverageDate(dataCoverage.away_team.data_through ?? dataCoverage.data_through)}
+            </span>
+            {dataCoverage.used_fallback && (
+              <span className="coverage-warning">
+                Moyennes de ligue/globales utilisées faute d’historique ESPN exploitable.
+              </span>
+            )}
+            {(dataCoverage.home_team.detailed_stats_matches < dataCoverage.home_team.recent_matches ||
+              dataCoverage.away_team.detailed_stats_matches < dataCoverage.away_team.recent_matches) && (
+              <span className="coverage-warning">
+                Couverture statistique partielle : certains indicateurs utilisent des valeurs disponibles ou des moyennes de référence.
+              </span>
+            )}
+          </div>
+        )}
         <div className="confidence">
           <div className="confidence-heading">
             <span>INDICE DE CONFIANCE</span>
@@ -875,6 +1293,20 @@ function MatchCard({ match, index, archived = false }: {
         </div>
       </div>
     </article>
+  )
+}
+
+function EvaluationMetric({ label, value, samples }: {
+  label: string
+  value: number | null
+  samples: number
+}) {
+  return (
+    <div className="evaluation-metric">
+      <span>{label}</span>
+      <strong>{value === null ? '—' : value.toFixed(3)}</strong>
+      <small>n={samples}</small>
+    </div>
   )
 }
 

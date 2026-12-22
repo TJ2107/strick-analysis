@@ -1,7 +1,7 @@
 import csv
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +11,140 @@ import api
 
 
 class WebApiTests(unittest.TestCase):
+    def test_history_syncs_final_scores_and_calculates_forecast_metrics(self):
+        match_date = (date.today() - timedelta(days=1)).isoformat()
+        history = [
+            {
+                "match_id": "final-home",
+                "league_id": "eng.1",
+                "match_date": match_date,
+                "kickoff_utc": f"{match_date}T18:00:00Z",
+                "prob_home_win": 0.7,
+                "prob_draw": 0.2,
+                "prob_away_win": 0.1,
+                "prob_over_2_5": 0.65,
+                "prob_btts": 0.7,
+                "model_version": "test-v1",
+                "bet": "Original forecast",
+            },
+            {
+                "match_id": "final-away",
+                "league_id": "eng.1",
+                "match_date": match_date,
+                "kickoff_utc": f"{match_date}T20:00:00Z",
+                "prob_home_win": 0.2,
+                "prob_draw": 0.3,
+                "prob_away_win": 0.5,
+                "prob_over_2_5": 0.35,
+                "prob_btts": 0.55,
+                "model_version": "test-v1",
+            },
+        ]
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "events": [
+                        {
+                            "id": "final-home",
+                            "status": {"type": {"name": "STATUS_FULL_TIME", "completed": True}},
+                            "competitions": [{
+                                "competitors": [
+                                    {"homeAway": "home", "score": "2"},
+                                    {"homeAway": "away", "score": "1"},
+                                ],
+                            }],
+                        },
+                        {
+                            "id": "final-away",
+                            "status": {"type": {"name": "STATUS_FULL_TIME", "completed": True}},
+                            "competitions": [{
+                                "competitors": [
+                                    {"homeAway": "away", "score": "1"},
+                                    {"homeAway": "home", "score": "0"},
+                                ],
+                            }],
+                        },
+                    ],
+                }
+
+        with patch.object(api.requests, "get", return_value=FakeResponse()) as get:
+            updated, sync = api._sync_archived_match_results(history)
+        metrics = api._calculate_prediction_metrics(updated)
+
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(sync["checked"], 2)
+        self.assertEqual(sync["completed"], 2)
+        self.assertEqual(updated[0]["home_score"], 2)
+        self.assertEqual(updated[0]["away_score"], 1)
+        self.assertEqual(updated[0]["bet"], "Original forecast")
+        self.assertEqual(metrics["completed_count"], 2)
+        self.assertAlmostEqual(metrics["models"][0]["brier_1x2"], 0.26)
+        self.assertAlmostEqual(metrics["models"][0]["brier_over_2_5"], 0.1225)
+        self.assertAlmostEqual(metrics["models"][0]["brier_btts"], 0.19625)
+        self.assertEqual(len(metrics["models"][0]["calibration_over_2_5"]), 2)
+        competition = metrics["competition_metrics"][0]
+        self.assertEqual(competition["comparison_count"], 0)
+        self.assertEqual(competition["minimum_history_matches"], 20)
+
+    def test_competition_baseline_uses_only_prior_archive_results(self):
+        history = []
+        for index in range(20):
+            kickoff = datetime(2026, 1, 1, 18, tzinfo=timezone.utc) + timedelta(days=index)
+            history.append({
+                "match_id": f"prior-{index}",
+                "league_id": "eng.1",
+                "league": "Premier League",
+                "kickoff_utc": kickoff.isoformat(),
+                "result_status": "FINAL",
+                "home_score": 1,
+                "away_score": 0,
+                "model_version": "old-v1",
+                "prob_home_win": 0.5,
+                "prob_draw": 0.3,
+                "prob_away_win": 0.2,
+                "prob_over_2_5": 0.5,
+                "prob_btts": 0.5,
+            })
+
+        same_kickoff = datetime(2026, 2, 1, 18, tzinfo=timezone.utc).isoformat()
+        for match_id, home_score, away_score in (
+            ("target-home", 3, 0),
+            ("target-away", 0, 5),
+        ):
+            history.append({
+                "match_id": match_id,
+                "league_id": "eng.1",
+                "league": "Premier League",
+                "kickoff_utc": same_kickoff,
+                "result_status": "FINAL",
+                "home_score": home_score,
+                "away_score": away_score,
+                "model_version": "new-v2",
+                "prob_home_win": 0.45,
+                "prob_draw": 0.3,
+                "prob_away_win": 0.25,
+                "prob_over_2_5": 0.55,
+                "prob_btts": 0.5,
+            })
+
+        metrics = api._calculate_prediction_metrics(history)
+        comparison = next(
+            item for item in metrics["competition_metrics"]
+            if item["model_version"] == "new-v2"
+        )
+
+        self.assertEqual(metrics["models"][0]["model_version"], "new-v2")
+        self.assertEqual(comparison["completed_count"], 2)
+        self.assertEqual(comparison["comparison_count"], 2)
+        self.assertAlmostEqual(comparison["league_average"]["average_home_goals"], 1.0)
+        self.assertAlmostEqual(comparison["league_average"]["average_away_goals"], 0.0)
+        self.assertEqual(comparison["model"]["brier_1x2_count"], 2)
+        self.assertIsNotNone(comparison["league_average"]["brier_1x2"])
+
     def test_get_matches_returns_only_future_fixtures(self):
         tomorrow = (date.today() + timedelta(days=1)).isoformat()
         yesterday = (date.today() - timedelta(days=1)).isoformat()

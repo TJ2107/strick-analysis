@@ -45,14 +45,63 @@ def _team_features(
     model: dict[str, Any],
 ) -> tuple[list[float], int]:
     team = model["teams"].get(str(team_id or ""))
-    if team and len(team.get("stats", [])) == 6:
-        return team["stats"], int(team.get("matches", 0))
+    has_venue_features = len(model.get("features", [])) > 14
+    expected_stats = 10 if has_venue_features else 6
+    team_stats = (
+        team.get(f"{side}_stats", team.get("stats", []))
+        if team
+        else []
+    )
+    if len(team_stats) == expected_stats:
+        return team_stats, int(team.get("matches", 0))
 
     home_goals = league.get("home", model["global_baseline"]["home"])
     away_goals = league.get("away", model["global_baseline"]["away"])
     if side == "home":
-        return [home_goals, away_goals, 50.0, 4.0, 12.0, 12.0], 0
-    return [away_goals, home_goals, 50.0, 3.8, 11.0, 13.0], 0
+        fallback = [home_goals, away_goals, 50.0, 4.0, 12.0, 3.0, 12.0]
+    else:
+        fallback = [away_goals, home_goals, 50.0, 3.8, 11.0, 2.5, 13.0]
+    if has_venue_features:
+        fallback.extend((fallback[0], fallback[1], 1500.0))
+    else:
+        fallback.pop(5)
+    return fallback, 0
+
+
+def _team_data_coverage(
+    team_id: Any,
+    venue: str,
+    model: dict[str, Any],
+) -> dict[str, Any]:
+    team = model["teams"].get(str(team_id or "")) or {}
+    is_current_model = len(model.get("features", [])) > 14
+    window = 10 if is_current_model else 5
+    expected_stats = 10 if is_current_model else 6
+    team_stats = team.get(f"{venue}_stats", team.get("stats", []))
+    recent_matches = min(max(int(team.get("matches", 0)), 0), window)
+    return {
+        "recent_matches": recent_matches,
+        "window": window,
+        "venue_matches": min(
+            max(int(team.get(f"{venue}_matches", 0)), 0),
+            5 if is_current_model else window,
+        ),
+        "venue_window": 5 if is_current_model else window,
+        "detailed_stats_matches": min(
+            max(int(team.get("complete_stats_matches", team.get("stats_matches", 0))), 0),
+            window,
+        ),
+        "available_stats_matches": min(
+            max(int(team.get("stats_matches", 0)), 0),
+            window,
+        ),
+        "used_fallback": (
+            recent_matches == 0
+            or not isinstance(team_stats, list)
+            or len(team_stats) != expected_stats
+        ),
+        "data_through": team.get("data_through") or model.get("data_through"),
+    }
 
 
 def _predict_forest(forest: list[dict[str, Any]], features: list[float]) -> float:
@@ -119,6 +168,10 @@ def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[s
     away_features, away_matches = _team_features(
         match.get("away_team_id"), "away", league, model
     )
+    home_coverage = _team_data_coverage(match.get("home_team_id"), "home", model)
+    away_coverage = _team_data_coverage(match.get("away_team_id"), "away", model)
+    home_window = home_coverage["window"]
+    away_window = away_coverage["window"]
     features = [
         *home_features,
         *away_features,
@@ -165,7 +218,8 @@ def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[s
         if probability > 0
     )
     coverage = (
-        min(home_matches, 5) / 5 + min(away_matches, 5) / 5
+        min(home_matches, home_window) / home_window
+        + min(away_matches, away_window) / away_window
     ) / 2
     confidence = round(
         max(0.0, min(10.0, 10 * (1 - entropy / math.log(3)) * (0.5 + 0.5 * coverage))),
@@ -212,4 +266,10 @@ def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[s
         "match_day": _localized_match_day(str(match["match_date"])),
         "time_factor": time_factor,
         "analysis_status": "ESPN_HYBRID_ML_POISSON",
+        "data_coverage": {
+            "data_through": model.get("data_through"),
+            "home_team": home_coverage,
+            "away_team": away_coverage,
+            "used_fallback": home_coverage["used_fallback"] or away_coverage["used_fallback"],
+        },
     }

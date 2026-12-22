@@ -1,14 +1,18 @@
 """HTTP API for the Strick Analysis web dashboard."""
 
 import logging
+import math
 import os
+import re
 import tempfile
 import threading
-from datetime import date, datetime, time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
+import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -39,6 +43,9 @@ _refresh_lock = threading.Lock()
 _results_path = Path(ANALYSIS_CONFIG["csv_filename"])
 _MATCH_HISTORY_LIMIT = 500
 _NON_ARCHIVABLE_STATUSES = {"CANCELLED", "CANCELED", "POSTPONED"}
+_MAX_RESULT_SCOREBOARD_REQUESTS = 40
+_RESULT_RETRY_INTERVAL = timedelta(hours=6)
+_TERMINAL_RESULT_STATUSES = {"FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"}
 
 
 def _history_path() -> Path:
@@ -158,6 +165,582 @@ def _archive_expired_results() -> None:
         _write_match_file(history_path, _merge_match_history(history, new_matches))
 
 
+def _scoreboard_group_key(match: dict[str, Any]) -> tuple[str, str] | None:
+    league_id = str(match.get("league_id") or "").strip()
+    if not re.fullmatch(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*", league_id):
+        return None
+
+    kickoff_text = str(match.get("kickoff_utc") or "").strip()
+    if kickoff_text:
+        try:
+            kickoff = datetime.fromisoformat(kickoff_text.replace("Z", "+00:00"))
+        except ValueError:
+            kickoff = None
+        if kickoff is not None:
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=timezone.utc)
+            return league_id, kickoff.astimezone(timezone.utc).date().isoformat()
+
+    try:
+        match_date = date.fromisoformat(str(match.get("match_date") or ""))
+    except ValueError:
+        return None
+    return league_id, match_date.isoformat()
+
+
+def _parse_espn_result(event: dict[str, Any]) -> dict[str, Any] | None:
+    match_id = str(event.get("id") or "").strip()
+    if not match_id:
+        return None
+
+    competitions = event.get("competitions") or []
+    competition = competitions[0] if competitions else {}
+    status = (event.get("status") or {}).get("type") or (
+        competition.get("status") or {}
+    ).get("type") or {}
+    status_name = str(status.get("name") or "").upper()
+    competitors = competition.get("competitors") or []
+    home = next(
+        (team for team in competitors if team.get("homeAway") == "home"),
+        None,
+    )
+    away = next(
+        (team for team in competitors if team.get("homeAway") == "away"),
+        None,
+    )
+
+    if "POSTPON" in status_name:
+        return {"match_id": match_id, "result_status": "POSTPONED"}
+    if "CANCEL" in status_name:
+        return {"match_id": match_id, "result_status": "CANCELLED"}
+    if status.get("state") == "in":
+        return {"match_id": match_id, "result_status": "IN_PROGRESS"}
+
+    if status.get("completed") is True and home and away:
+        try:
+            home_score = float(home.get("score"))
+            away_score = float(away.get("score"))
+        except (TypeError, ValueError):
+            home_score = away_score = float("nan")
+        if math.isfinite(home_score) and math.isfinite(away_score):
+            return {
+                "match_id": match_id,
+                "result_status": "FINAL",
+                "home_score": int(home_score) if home_score.is_integer() else home_score,
+                "away_score": int(away_score) if away_score.is_integer() else away_score,
+            }
+
+    return {"match_id": match_id, "result_status": "AWAITING_RESULT"}
+
+
+def _sync_archived_match_results(
+    history: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    now = datetime.now(timezone.utc)
+    checked_at = now.isoformat(timespec="seconds")
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    updates: list[dict[str, Any]] = []
+
+    for match in history:
+        if str(match.get("result_status") or "").upper() in _TERMINAL_RESULT_STATUSES:
+            continue
+        previous_check = str(match.get("result_checked_at") or "").strip()
+        if previous_check:
+            try:
+                checked = datetime.fromisoformat(previous_check.replace("Z", "+00:00"))
+            except ValueError:
+                checked = None
+            if checked is not None:
+                if checked.tzinfo is None:
+                    checked = checked.replace(tzinfo=timezone.utc)
+                if now - checked.astimezone(timezone.utc) < _RESULT_RETRY_INTERVAL:
+                    continue
+
+        match_id = str(match.get("match_id") or "").strip()
+        scoreboard_key = _scoreboard_group_key(match)
+        if not match_id or scoreboard_key is None:
+            if match_id:
+                updates.append({
+                    "match_id": match_id,
+                    "result_status": "UNAVAILABLE",
+                    "result_checked_at": checked_at,
+                    "result_sync_error": "Identifiant ESPN de compétition ou date indisponible.",
+                })
+            continue
+        groups.setdefault(scoreboard_key, []).append(match)
+
+    ordered_groups = sorted(groups.items(), key=lambda item: item[0][1])
+    selected_groups = ordered_groups[:_MAX_RESULT_SCOREBOARD_REQUESTS]
+
+    def fetch_group(
+        item: tuple[tuple[str, str], list[dict[str, Any]]],
+    ) -> list[dict[str, Any]]:
+        (league_id, match_date), matches = item
+        url = (
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/"
+            f"{league_id}/scoreboard"
+        )
+        try:
+            response = requests.get(
+                url,
+                params={"dates": match_date.replace("-", ""), "limit": 100},
+                timeout=10,
+            )
+            response.raise_for_status()
+            scoreboard = response.json()
+            events_by_id = {
+                str(event.get("id") or ""): event
+                for event in scoreboard.get("events") or []
+            }
+            group_updates = []
+            for match in matches:
+                result = _parse_espn_result(
+                    events_by_id.get(str(match.get("match_id") or ""), {})
+                )
+                group_updates.append({
+                    "match_id": str(match["match_id"]),
+                    **(result or {"result_status": "AWAITING_RESULT"}),
+                    "result_checked_at": checked_at,
+                    "result_sync_error": None,
+                })
+            return group_updates
+        except (requests.RequestException, ValueError, TypeError) as exc:
+            logging.exception(
+                "Could not synchronize ESPN results for %s on %s",
+                league_id,
+                match_date,
+            )
+            return [
+                {
+                    "match_id": str(match["match_id"]),
+                    "result_checked_at": checked_at,
+                    "result_sync_error": str(exc),
+                }
+                for match in matches
+            ]
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for group_updates in executor.map(fetch_group, selected_groups):
+            updates.extend(group_updates)
+
+    updates_by_id = {str(update["match_id"]): update for update in updates}
+    updated_history = [
+        {**match, **updates_by_id[str(match["match_id"])]}
+        if str(match.get("match_id") or "") in updates_by_id
+        else match
+        for match in history
+    ]
+    return updated_history, {
+        "checked": len(updates),
+        "failed": sum(bool(update.get("result_sync_error")) for update in updates),
+        "completed": sum(
+            str(match.get("result_status") or "").upper() == "FINAL"
+            for match in updated_history
+        ),
+        "pending": sum(
+            str(match.get("result_status") or "").upper() not in _TERMINAL_RESULT_STATUSES
+            for match in updated_history
+        ),
+    }
+
+
+def _probability(match: dict[str, Any], key: str) -> float | None:
+    value = match.get(key)
+    if value is None or value == "":
+        return None
+    try:
+        probability = float(value)
+    except (TypeError, ValueError):
+        return None
+    return probability if 0 <= probability <= 1 else None
+
+
+_MIN_LEAGUE_BASELINE_HISTORY = 20
+_MIN_COMPETITION_REVIEW_SAMPLES = 30
+
+
+def _metric_kickoff(match: dict[str, Any]) -> datetime | None:
+    value = str(match.get("kickoff_utc") or "").strip()
+    if not value:
+        return None
+    try:
+        kickoff = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if kickoff.tzinfo is None:
+        kickoff = kickoff.replace(tzinfo=timezone.utc)
+    return kickoff.astimezone(timezone.utc)
+
+
+def _competition_identity(match: dict[str, Any]) -> tuple[str, str, str]:
+    league_id = str(match.get("league_id") or "").strip()
+    league_name = str(match.get("league") or league_id).strip() or "Compétition inconnue"
+    key = league_id or (
+        f"name:{league_name.casefold()}"
+        if league_name != "Compétition inconnue"
+        else ""
+    )
+    return key, league_id, league_name
+
+
+def _league_average_probabilities(
+    home_goals: float,
+    away_goals: float,
+) -> dict[str, float]:
+    expected_home = max(0.2, min(home_goals, 4.5))
+    expected_away = max(0.2, min(away_goals, 4.5))
+
+    def distribution(expected: float) -> list[float]:
+        probabilities = [math.exp(-expected)]
+        cumulative = probabilities[0]
+        for goals in range(1, 33):
+            if cumulative >= 1 - 1e-12:
+                break
+            probability = probabilities[-1] * expected / goals
+            probabilities.append(probability)
+            cumulative += probability
+        return probabilities
+
+    home_distribution = distribution(expected_home)
+    away_distribution = distribution(expected_away)
+    outcomes = [0.0, 0.0, 0.0]
+    for home_score, home_probability in enumerate(home_distribution):
+        for away_score, away_probability in enumerate(away_distribution):
+            index = (
+                0 if home_score > away_score
+                else 1 if home_score == away_score
+                else 2
+            )
+            outcomes[index] += home_probability * away_probability
+    outcome_total = sum(outcomes)
+    expected_total = expected_home + expected_away
+    probability_zero = math.exp(-expected_total)
+    probability_one = probability_zero * expected_total
+    probability_two = probability_one * expected_total / 2
+    return {
+        "prob_home_win": outcomes[0] / outcome_total,
+        "prob_draw": outcomes[1] / outcome_total,
+        "prob_away_win": outcomes[2] / outcome_total,
+        "prob_over_2_5": max(
+            0.0,
+            min(1.0, 1 - probability_zero - probability_one - probability_two),
+        ),
+        "prob_btts": (
+            (1 - math.exp(-expected_home))
+            * (1 - math.exp(-expected_away))
+        ),
+        "home_goals": home_goals,
+        "away_goals": away_goals,
+    }
+
+
+def _add_league_average_baselines(
+    completed: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    ordered = [
+        {
+            **match,
+            "_metrics_kickoff": _metric_kickoff(match),
+            "_league_average_baseline": None,
+        }
+        for match in completed
+    ]
+    ordered.sort(
+        key=lambda match: (
+            match["_metrics_kickoff"] is None,
+            match["_metrics_kickoff"] or datetime.max.replace(tzinfo=timezone.utc),
+            str(match.get("match_id") or ""),
+        )
+    )
+    history_by_league: dict[str, dict[str, float]] = {}
+    offset = 0
+    while offset < len(ordered):
+        kickoff = ordered[offset]["_metrics_kickoff"]
+        if kickoff is None:
+            break
+        group_end = offset + 1
+        while (
+            group_end < len(ordered)
+            and ordered[group_end]["_metrics_kickoff"] == kickoff
+        ):
+            group_end += 1
+        same_kickoff = ordered[offset:group_end]
+
+        for match in same_kickoff:
+            key, _, _ = _competition_identity(match)
+            previous = history_by_league.get(key)
+            if key and previous and previous["count"] >= _MIN_LEAGUE_BASELINE_HISTORY:
+                match["_league_average_baseline"] = _league_average_probabilities(
+                    previous["home_goals"] / previous["count"],
+                    previous["away_goals"] / previous["count"],
+                )
+
+        for match in same_kickoff:
+            key, _, _ = _competition_identity(match)
+            if not key:
+                continue
+            previous = history_by_league.setdefault(
+                key,
+                {"count": 0.0, "home_goals": 0.0, "away_goals": 0.0},
+            )
+            previous["count"] += 1
+            previous["home_goals"] += match["home_score"]
+            previous["away_goals"] += match["away_score"]
+        offset = group_end
+    return ordered
+
+
+def _comparison_metric_summary(
+    matches: list[dict[str, Any]],
+) -> dict[str, float | int | None]:
+    count = len(matches)
+    if not count:
+        return {
+            "brier_1x2": None,
+            "log_loss_1x2": None,
+            "brier_over_2_5": None,
+            "brier_btts": None,
+            "brier_1x2_count": 0,
+            "log_loss_1x2_count": 0,
+            "brier_over_2_5_count": 0,
+            "brier_btts_count": 0,
+        }
+
+    brier_1x2 = 0.0
+    log_loss_1x2 = 0.0
+    brier_over = 0.0
+    brier_btts = 0.0
+    for match in matches:
+        home_win = float(match["home_score"] > match["away_score"])
+        draw = float(match["home_score"] == match["away_score"])
+        away_win = float(match["home_score"] < match["away_score"])
+        probabilities = (
+            float(_probability(match, "prob_home_win")),
+            float(_probability(match, "prob_draw")),
+            float(_probability(match, "prob_away_win")),
+        )
+        brier_1x2 += sum(
+            (probability - actual) ** 2
+            for probability, actual in zip(probabilities, (home_win, draw, away_win))
+        )
+        target_probability = (
+            probabilities[0] if home_win
+            else probabilities[1] if draw
+            else probabilities[2]
+        )
+        log_loss_1x2 -= math.log(max(target_probability, 1e-15))
+        brier_over += (
+            float(_probability(match, "prob_over_2_5"))
+            - float(match["home_score"] + match["away_score"] > 2.5)
+        ) ** 2
+        brier_btts += (
+            float(_probability(match, "prob_btts"))
+            - float(match["home_score"] > 0 and match["away_score"] > 0)
+        ) ** 2
+    return {
+        "brier_1x2": brier_1x2 / count,
+        "log_loss_1x2": log_loss_1x2 / count,
+        "brier_over_2_5": brier_over / count,
+        "brier_btts": brier_btts / count,
+        "brier_1x2_count": count,
+        "log_loss_1x2_count": count,
+        "brier_over_2_5_count": count,
+        "brier_btts_count": count,
+    }
+
+
+def _calculate_prediction_metrics(history: list[dict[str, Any]]) -> dict[str, Any]:
+    completed = []
+    for match in history:
+        if str(match.get("result_status") or "").upper() != "FINAL":
+            continue
+        try:
+            home_score = float(match.get("home_score"))
+            away_score = float(match.get("away_score"))
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(home_score) and math.isfinite(away_score):
+            completed.append({**match, "home_score": home_score, "away_score": away_score})
+    completed_with_baselines = _add_league_average_baselines(completed)
+
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for match in completed_with_baselines:
+        version = str(match.get("model_version") or "Modèle non renseigné")
+        grouped.setdefault(version, []).append(match)
+
+    models = []
+    for version, matches in sorted(
+        grouped.items(),
+        key=lambda item: max(
+            (
+                match["_metrics_kickoff"]
+                for match in item[1]
+                if match["_metrics_kickoff"] is not None
+            ),
+            default=datetime.min.replace(tzinfo=timezone.utc),
+        ),
+        reverse=True,
+    ):
+        one_x_two = [
+            match for match in matches
+            if all(_probability(match, key) is not None for key in (
+                "prob_home_win", "prob_draw", "prob_away_win",
+            ))
+        ]
+        over_matches = [
+            match for match in matches
+            if _probability(match, "prob_over_2_5") is not None
+        ]
+        btts_matches = [
+            match for match in matches
+            if _probability(match, "prob_btts") is not None
+        ]
+        bins = [
+            {"lower": index / 10, "upper": (index + 1) / 10, "predicted": [], "observed": []}
+            for index in range(10)
+        ]
+
+        for match in over_matches:
+            probability = _probability(match, "prob_over_2_5")
+            bucket = min(int(probability * 10), 9)
+            bins[bucket]["predicted"].append(probability)
+            bins[bucket]["observed"].append(
+                float(match["home_score"] + match["away_score"] > 2.5)
+            )
+
+        models.append({
+            "model_version": version,
+            "completed_count": len(matches),
+            "brier_1x2_count": len(one_x_two),
+            "log_loss_1x2_count": len(one_x_two),
+            "brier_over_2_5_count": len(over_matches),
+            "brier_btts_count": len(btts_matches),
+            "brier_1x2": (
+                sum(
+                    (float(_probability(match, "prob_home_win")) -
+                     float(match["home_score"] > match["away_score"])) ** 2 +
+                    (float(_probability(match, "prob_draw")) -
+                     float(match["home_score"] == match["away_score"])) ** 2 +
+                    (float(_probability(match, "prob_away_win")) -
+                     float(match["home_score"] < match["away_score"])) ** 2
+                    for match in one_x_two
+                ) / len(one_x_two)
+                if one_x_two else None
+            ),
+            "log_loss_1x2": (
+                sum(
+                    -math.log(max(
+                        float(_probability(
+                            match,
+                            "prob_home_win" if match["home_score"] > match["away_score"]
+                            else "prob_draw" if match["home_score"] == match["away_score"]
+                            else "prob_away_win",
+                        )),
+                        1e-15,
+                    ))
+                    for match in one_x_two
+                ) / len(one_x_two)
+                if one_x_two else None
+            ),
+            "brier_over_2_5": (
+                sum(
+                    (float(_probability(match, "prob_over_2_5")) -
+                     float(match["home_score"] + match["away_score"] > 2.5)) ** 2
+                    for match in over_matches
+                ) / len(over_matches)
+                if over_matches else None
+            ),
+            "brier_btts": (
+                sum(
+                    (float(_probability(match, "prob_btts")) -
+                     float(match["home_score"] > 0 and match["away_score"] > 0)) ** 2
+                    for match in btts_matches
+                ) / len(btts_matches)
+                if btts_matches else None
+            ),
+            "calibration_over_2_5": [
+                {
+                    "lower": bucket["lower"],
+                    "upper": bucket["upper"],
+                    "count": len(bucket["predicted"]),
+                    "mean_predicted": sum(bucket["predicted"]) / len(bucket["predicted"]),
+                    "observed_rate": sum(bucket["observed"]) / len(bucket["observed"]),
+                }
+                for bucket in bins if bucket["predicted"]
+            ],
+        })
+
+    competition_groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for match in completed_with_baselines:
+        version = str(match.get("model_version") or "Modèle non renseigné")
+        key, league_id, league_name = _competition_identity(match)
+        if not key:
+            continue
+        group = competition_groups.setdefault(
+            (version, key),
+            {
+                "model_version": version,
+                "league_id": league_id,
+                "league": league_name,
+                "matches": [],
+            },
+        )
+        group["matches"].append(match)
+
+    competition_metrics = []
+    for group in competition_groups.values():
+        comparison_matches = [
+            match
+            for match in group["matches"]
+            if match["_league_average_baseline"] is not None
+            and all(
+                _probability(match, field) is not None
+                for field in (
+                    "prob_home_win",
+                    "prob_draw",
+                    "prob_away_win",
+                    "prob_over_2_5",
+                    "prob_btts",
+                )
+            )
+        ]
+        baseline_matches = [
+            {**match, **match["_league_average_baseline"]}
+            for match in comparison_matches
+        ]
+        average_home_goals = (
+            sum(match["_league_average_baseline"]["home_goals"] for match in comparison_matches)
+            / len(comparison_matches)
+            if comparison_matches else None
+        )
+        average_away_goals = (
+            sum(match["_league_average_baseline"]["away_goals"] for match in comparison_matches)
+            / len(comparison_matches)
+            if comparison_matches else None
+        )
+        competition_metrics.append({
+            "model_version": group["model_version"],
+            "league_id": group["league_id"],
+            "league": group["league"],
+            "completed_count": len(group["matches"]),
+            "comparison_count": len(comparison_matches),
+            "minimum_history_matches": _MIN_LEAGUE_BASELINE_HISTORY,
+            "minimum_review_samples": _MIN_COMPETITION_REVIEW_SAMPLES,
+            "model": _comparison_metric_summary(comparison_matches),
+            "league_average": {
+                **_comparison_metric_summary(baseline_matches),
+                "average_home_goals": average_home_goals,
+                "average_away_goals": average_away_goals,
+            },
+        })
+
+    return {
+        "completed_count": len(completed),
+        "models": models,
+        "competition_metrics": competition_metrics,
+    }
+
+
 def _read_upcoming_results() -> list[dict[str, Any]]:
     return PlayedMatchesFilter().filter_out_played_matches(
         _read_match_file(_results_path)
@@ -184,13 +767,22 @@ def get_match_history() -> dict[str, Any]:
         _archive_expired_results()
         history_path = _history_path()
         matches = _read_match_file(history_path)
+        matches, result_sync = _sync_archived_match_results(matches)
+        if result_sync["checked"]:
+            _write_match_file(history_path, matches)
         matches.sort(key=_history_sort_key, reverse=True)
         last_updated = None
         if history_path.exists():
             last_updated = datetime.fromtimestamp(
                 history_path.stat().st_mtime
             ).isoformat(timespec="seconds")
-    return {"matches": matches, "count": len(matches), "last_updated": last_updated}
+    return {
+        "matches": matches,
+        "count": len(matches),
+        "last_updated": last_updated,
+        "metrics": _calculate_prediction_metrics(matches),
+        "result_sync": result_sync,
+    }
 
 
 @app.post("/api/matches/refresh")

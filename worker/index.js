@@ -1,23 +1,30 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  applyMatchResultUpdates,
   analyzeFixtures,
+  calculatePredictionMetrics,
   filterUpcomingMatches,
   mergeMatchHistory,
+  parseMatchResult,
   pastMatchProposals,
   uniqueMatches,
 } from "./football.js";
 import {
   ESPN_LEAGUE_IDS,
   groupLeagueIds,
+  isEspnLeagueId,
 } from "./leagues.js";
 
 const CACHE_KEY = "matches-response";
 const HISTORY_KEY = "match-history";
 const LOCK_KEY = "refresh-lock";
+const RESULT_SYNC_LOCK_KEY = "result-sync-lock";
 const REFRESH_LOCK_TTL_MS = 120_000;
 const MATCH_HISTORY_LIMIT = 500;
 const MAX_SUBREQUESTS_PER_REQUEST = 50;
 const CACHE_SUBREQUESTS_PER_REFRESH = 3;
+const MAX_RESULT_SCOREBOARD_REQUESTS = 40;
+const RESULT_RETRY_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export class StrickApiCache extends DurableObject {
   async archiveExpiredMatches() {
@@ -65,6 +72,37 @@ export class StrickApiCache extends DurableObject {
     if (request.method === "GET" && pathname === "/history") {
       const matches = await this.archiveExpiredMatches();
       return Response.json({ matches: [...matches].reverse(), count: matches.length });
+    }
+
+    if (request.method === "POST" && pathname === "/history/results") {
+      const updates = await request.json();
+      if (!Array.isArray(updates)) {
+        return Response.json({ detail: "Liste de résultats invalide." }, { status: 400 });
+      }
+      const matches = await this.ctx.storage.transaction(async (transaction) => {
+        const history = await transaction.get(HISTORY_KEY) ?? [];
+        const updatedHistory = applyMatchResultUpdates(history, updates);
+        await transaction.put(HISTORY_KEY, updatedHistory);
+        return updatedHistory;
+      });
+      return Response.json({ matches, count: matches.length });
+    }
+
+    if (request.method === "POST" && pathname === "/history/results-lock") {
+      const acquired = await this.ctx.storage.transaction(async (transaction) => {
+        const lockedAt = await transaction.get(RESULT_SYNC_LOCK_KEY);
+        if (lockedAt && Date.now() - lockedAt < REFRESH_LOCK_TTL_MS) {
+          return false;
+        }
+        await transaction.put(RESULT_SYNC_LOCK_KEY, Date.now());
+        return true;
+      });
+      return Response.json({ acquired });
+    }
+
+    if (request.method === "POST" && pathname === "/history/results-unlock") {
+      await this.ctx.storage.delete(RESULT_SYNC_LOCK_KEY);
+      return new Response(null, { status: 204 });
     }
 
     if (request.method === "POST" && pathname === "/lock") {
@@ -177,6 +215,123 @@ async function refreshMatches(env) {
   };
 }
 
+function resultScoreboardKey(match) {
+  const leagueId = String(match.league_id ?? "");
+  if (!isEspnLeagueId(leagueId)) return null;
+
+  const kickoff = Date.parse(match.kickoff_utc ?? "");
+  const date = Number.isFinite(kickoff)
+    ? new Date(kickoff).toISOString().slice(0, 10)
+    : String(match.match_date ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return { leagueId, date, key: `${leagueId}|${date}` };
+}
+
+async function syncHistoryResults(env, history) {
+  const now = Date.now();
+  const candidates = history.filter((match) => {
+    if (["FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"].includes(match.result_status)) {
+      return false;
+    }
+    const checkedAt = Date.parse(match.result_checked_at ?? "");
+    return !Number.isFinite(checkedAt) || now - checkedAt >= RESULT_RETRY_INTERVAL_MS;
+  });
+  const groups = new Map();
+  const updates = [];
+
+  for (const match of candidates) {
+    if (!match.match_id) continue;
+    const scoreboard = resultScoreboardKey(match);
+    if (!scoreboard) {
+      if (match.match_id) {
+        updates.push({
+          match_id: String(match.match_id),
+          result_status: "UNAVAILABLE",
+          result_checked_at: new Date(now).toISOString(),
+          result_sync_error: "Identifiant ESPN de compétition ou date indisponible.",
+        });
+      }
+      continue;
+    }
+    const group = groups.get(scoreboard.key) ?? { ...scoreboard, matches: [] };
+    group.matches.push(match);
+    groups.set(scoreboard.key, group);
+  }
+
+  const orderedGroups = [...groups.values()]
+    .sort((first, second) => first.date.localeCompare(second.date))
+    .slice(0, MAX_RESULT_SCOREBOARD_REQUESTS);
+
+  for (let offset = 0; offset < orderedGroups.length; offset += 6) {
+    const batch = orderedGroups.slice(offset, offset + 6);
+    const results = await Promise.all(batch.map(async (group) => {
+      const url = new URL(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/${group.leagueId}/scoreboard`,
+      );
+      url.searchParams.set("dates", group.date.replaceAll("-", ""));
+      url.searchParams.set("limit", "100");
+
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) {
+          throw new Error(`ESPN returned HTTP ${response.status}.`);
+        }
+        const scoreboard = await response.json();
+        const eventsById = new Map(
+          (scoreboard.events ?? []).map((event) => [String(event.id ?? ""), event]),
+        );
+        return {
+          group,
+          updates: group.matches.map((match) => {
+            const result = eventsById.get(String(match.match_id ?? ""));
+            const parsed = result ? parseMatchResult(result) : null;
+            return {
+              match_id: String(match.match_id),
+              ...(parsed ?? { result_status: "AWAITING_RESULT" }),
+              result_checked_at: new Date(now).toISOString(),
+              result_sync_error: null,
+            };
+          }),
+        };
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(
+          `Could not synchronize ESPN results for ${group.leagueId} on ${group.date}: ${detail}`,
+        );
+        return {
+          group,
+          updates: group.matches.map((match) => ({
+            match_id: String(match.match_id),
+            result_checked_at: new Date(now).toISOString(),
+            result_sync_error: detail,
+          })),
+        };
+      }
+    }));
+    for (const result of results) updates.push(...result.updates);
+  }
+
+  if (updates.length) {
+    const response = await cacheRequest(env, "/history/results", updates);
+    if (!response.ok) {
+      throw new Error("Impossible d’enregistrer les scores ESPN synchronisés.");
+    }
+  }
+
+  const updatedHistory = applyMatchResultUpdates(history, updates);
+  return {
+    matches: updatedHistory,
+    sync: {
+      checked: updates.length,
+      failed: updates.filter((match) => match.result_sync_error).length,
+      completed: updatedHistory.filter((match) => match.result_status === "FINAL").length,
+      pending: updatedHistory.filter((match) =>
+        !["FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"].includes(match.result_status),
+      ).length,
+    },
+  };
+}
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
@@ -197,7 +352,39 @@ export default {
     }
 
     if (pathname === "/api/matches/history" && request.method === "GET") {
-      return cacheRequest(env, "/history");
+      const lockResponse = await cacheRequest(env, "/history/results-lock", {});
+      const { acquired } = await lockResponse.json();
+      const historyResponse = await cacheRequest(env, "/history");
+      const history = await historyResponse.json();
+      let synchronized = {
+        matches: history.matches ?? [],
+        sync: {
+          checked: 0,
+          failed: 0,
+          completed: (history.matches ?? []).filter((match) =>
+            match.result_status === "FINAL",
+          ).length,
+          pending: (history.matches ?? []).filter((match) =>
+            !["FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"].includes(match.result_status),
+          ).length,
+        },
+      };
+      if (acquired) {
+        try {
+          synchronized = await syncHistoryResults(env, history.matches ?? []);
+        } finally {
+          const unlockResponse = await cacheRequest(env, "/history/results-unlock", {});
+          if (!unlockResponse.ok) {
+            console.error("Could not release the ESPN results synchronization lock.");
+          }
+        }
+      }
+      return Response.json({
+        matches: synchronized.matches,
+        count: synchronized.matches.length,
+        metrics: calculatePredictionMetrics(synchronized.matches),
+        result_sync: synchronized.sync,
+      });
     }
 
     if (pathname === "/api/matches/refresh" && request.method === "POST") {

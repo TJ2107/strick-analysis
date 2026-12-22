@@ -3,10 +3,13 @@ import test from "node:test";
 import {
   analyzeFixtures,
   analyzeFixture,
+  applyMatchResultUpdates,
+  calculatePredictionMetrics,
   filterUpcomingMatches,
   mergeMatchHistory,
   pastMatchProposals,
   parseUpcomingEvent,
+  parseMatchResult,
   uniqueMatches,
   utcDateKey,
 } from "./football.js";
@@ -34,6 +37,10 @@ function event({
     season: { year: 2026 },
     status: { type: { name: "STATUS_SCHEDULED", state, completed } },
     competitions: [{
+      venue: {
+        fullName: "Stade du Test",
+        address: { city: "Paris", country: "France" },
+      },
       competitors: [
         {
           homeAway: "away",
@@ -62,6 +69,10 @@ test("parses ESPN fixtures with the actual home and away names", () => {
   assert.equal(match.league_id, "eng.1");
   assert.equal(match.league, "Premier League");
   assert.equal(match.confederation, "UEFA");
+  assert.equal(match.home_form, "WWDWL");
+  assert.equal(match.away_form, "WDLWW");
+  assert.equal(match.venue_name, "Stade du Test");
+  assert.equal(match.venue_city, "Paris");
 });
 
 test("uses ESPN competition names and classifies competitions by confederation", () => {
@@ -76,6 +87,16 @@ test("uses ESPN competition names and classifies competitions by confederation",
   assert.equal(match.confederation, "CONCACAF");
   assert.equal(getConfederation("fifa.worldq.ofc"), "OFC");
   assert.equal(getConfederation("global.finalissima"), "International");
+});
+
+test("does not display malformed ESPN form strings as match context", () => {
+  const rawEvent = event();
+  rawEvent.competitions[0].competitors[1].form = "WW?DL";
+
+  const match = parseUpcomingEvent(rawEvent, "eng.1", now.getTime());
+
+  assert.equal(match.home_form, "");
+  assert.equal(match.away_form, "WDLWW");
 });
 
 test("groups every verified ESPN competition within the per-request budget", () => {
@@ -143,6 +164,157 @@ test("archives expired proposals without including upcoming or cancelled fixture
   );
 });
 
+test("parses completed ESPN scores and preserves the original archived prediction", () => {
+  const parsed = parseMatchResult({
+    id: "final-1",
+    competitions: [{
+      status: { type: { name: "STATUS_FULL_TIME", completed: true } },
+      competitors: [
+        { homeAway: "away", score: "1" },
+        { homeAway: "home", score: "2" },
+      ],
+    }],
+  });
+  const history = [{
+    match_id: "final-1",
+    prob_home_win: 0.7,
+    bet: "+ DE 2,5 BUTS",
+  }];
+  const updated = applyMatchResultUpdates(history, [{
+    ...parsed,
+    result_checked_at: "2026-12-22T12:00:00Z",
+  }]);
+
+  assert.deepEqual(parsed, {
+    match_id: "final-1",
+    result_status: "FINAL",
+    home_score: 2,
+    away_score: 1,
+  });
+  assert.equal(updated[0].prob_home_win, 0.7);
+  assert.equal(updated[0].bet, "+ DE 2,5 BUTS");
+  assert.equal(updated[0].home_score, 2);
+});
+
+test("does not score postponed or unfinished ESPN events as final", () => {
+  assert.equal(parseMatchResult({
+    id: "postponed-1",
+    status: { type: { name: "STATUS_POSTPONED", state: "post", completed: false } },
+  }).result_status, "POSTPONED");
+  assert.equal(parseMatchResult({
+    id: "live-1",
+    status: { type: { name: "STATUS_IN_PROGRESS", state: "in", completed: false } },
+  }).result_status, "IN_PROGRESS");
+});
+
+test("calculates proper scoring rules and over-2.5 calibration from final results", () => {
+  const metrics = calculatePredictionMetrics([
+    {
+      model_version: "test-v1",
+      result_status: "FINAL",
+      home_score: 2,
+      away_score: 1,
+      prob_home_win: 0.7,
+      prob_draw: 0.2,
+      prob_away_win: 0.1,
+      prob_over_2_5: 0.65,
+      prob_btts: 0.7,
+    },
+    {
+      model_version: "test-v1",
+      result_status: "FINAL",
+      home_score: 0,
+      away_score: 1,
+      prob_home_win: 0.2,
+      prob_draw: 0.3,
+      prob_away_win: 0.5,
+      prob_over_2_5: 0.35,
+      prob_btts: 0.55,
+    },
+    {
+      model_version: "test-v1",
+      result_status: "AWAITING_RESULT",
+      home_score: null,
+      away_score: null,
+      prob_home_win: 1,
+      prob_draw: 0,
+      prob_away_win: 0,
+    },
+  ]);
+  const [model] = metrics.models;
+
+  assert.equal(metrics.completed_count, 2);
+  assert.ok(Math.abs(model.brier_1x2 - 0.26) < 1e-12);
+  assert.ok(Math.abs(model.brier_over_2_5 - 0.1225) < 1e-12);
+  assert.ok(Math.abs(model.brier_btts - 0.19625) < 1e-12);
+  assert.equal(model.calibration_over_2_5.length, 2);
+  assert.ok(model.log_loss_1x2 > 0);
+});
+
+test("benchmarks each competition against strictly earlier archived league results", () => {
+  const history = Array.from({ length: 20 }, (_, index) => ({
+    match_id: `prior-${index}`,
+    league_id: "eng.1",
+    league: "Premier League",
+    kickoff_utc: new Date(Date.UTC(2026, 0, index + 1, 18)).toISOString(),
+    result_status: "FINAL",
+    home_score: 1,
+    away_score: 0,
+    model_version: "old-v1",
+    prob_home_win: 0.5,
+    prob_draw: 0.3,
+    prob_away_win: 0.2,
+    prob_over_2_5: 0.5,
+    prob_btts: 0.5,
+  }));
+  const sameKickoff = "2026-02-01T18:00:00.000Z";
+  history.push(
+    {
+      match_id: "target-home",
+      league_id: "eng.1",
+      league: "Premier League",
+      kickoff_utc: sameKickoff,
+      result_status: "FINAL",
+      home_score: 3,
+      away_score: 0,
+      model_version: "new-v2",
+      prob_home_win: 0.45,
+      prob_draw: 0.3,
+      prob_away_win: 0.25,
+      prob_over_2_5: 0.55,
+      prob_btts: 0.5,
+    },
+    {
+      match_id: "target-away",
+      league_id: "eng.1",
+      league: "Premier League",
+      kickoff_utc: sameKickoff,
+      result_status: "FINAL",
+      home_score: 0,
+      away_score: 5,
+      model_version: "new-v2",
+      prob_home_win: 0.45,
+      prob_draw: 0.3,
+      prob_away_win: 0.25,
+      prob_over_2_5: 0.55,
+      prob_btts: 0.5,
+    },
+  );
+
+  const metrics = calculatePredictionMetrics(history);
+  const comparison = metrics.competition_metrics.find(
+    (item) => item.model_version === "new-v2",
+  );
+
+  assert.equal(metrics.models[0].model_version, "new-v2");
+  assert.equal(comparison.completed_count, 2);
+  assert.equal(comparison.comparison_count, 2);
+  assert.equal(comparison.league_average.average_home_goals, 1);
+  assert.equal(comparison.league_average.average_away_goals, 0);
+  assert.equal(comparison.model.brier_1x2_count, 2);
+  assert.ok(Number.isFinite(comparison.league_average.brier_1x2));
+});
+
 test("deduplicates matches by ESPN event ID", () => {
   const fixtures = [
     { match_id: "one", home_team: "A", away_team: "B", match_date: "2026-12-22" },
@@ -170,6 +342,12 @@ test("produces bounded probabilities from the trained Poisson and ML model", () 
   ) < 0.02);
   assert.match(result.model_version, /^espn-hybrid-/);
   assert.equal(result.analysis_status, "ESPN_HYBRID_ML_POISSON");
+  assert.equal(result.data_coverage.used_fallback, true);
+  assert.equal(result.data_coverage.home_team.recent_matches, 0);
+  assert.equal(
+    result.data_coverage.home_team.window,
+    TRAINED_MODEL.features.length > 14 ? 10 : 5,
+  );
 });
 
 test("analyzes every fixture without treating its array index as the model", () => {
@@ -202,6 +380,31 @@ test("uses the exported ESPN team histories for known teams", () => {
   assert.equal(result.away_team_id, awayTeamId);
   assert.ok(Number.isFinite(result.expected_home_goals));
   assert.ok(Number.isFinite(result.expected_away_goals));
+  assert.equal(result.data_coverage.used_fallback, false);
+  assert.ok(result.data_coverage.home_team.recent_matches > 0);
+  assert.ok(result.data_coverage.home_team.data_through);
+});
+
+test("flags fallback when a team has history but no compatible stored feature vector", () => {
+  const [homeTeamId] = Object.keys(TRAINED_MODEL.teams);
+  const fixture = parseUpcomingEvent(
+    event({ homeTeamId, awayTeamId: "unknown-away" }),
+    "eng.1",
+    now.getTime(),
+  );
+  const model = {
+    ...TRAINED_MODEL,
+    teams: {
+      ...TRAINED_MODEL.teams,
+      [homeTeamId]: { matches: 3 },
+    },
+  };
+
+  const result = analyzeFixture(fixture, model);
+
+  assert.equal(result.data_coverage.home_team.recent_matches, 3);
+  assert.equal(result.data_coverage.home_team.used_fallback, true);
+  assert.equal(result.data_coverage.used_fallback, true);
 });
 
 test("requests at most 48 scoreboards per six-league service invocation", async () => {

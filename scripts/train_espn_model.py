@@ -35,27 +35,47 @@ FEATURE_NAMES = (
     "home_possession",
     "home_shots_on_target",
     "home_total_shots",
+    "home_shot_assists",
     "home_fouls",
+    "home_venue_goals_for",
+    "home_venue_goals_against",
+    "home_elo_rating",
     "away_goals_for",
     "away_goals_against",
     "away_possession",
     "away_shots_on_target",
     "away_total_shots",
+    "away_shot_assists",
     "away_fouls",
+    "away_venue_goals_for",
+    "away_venue_goals_against",
+    "away_elo_rating",
     "league_home_goals",
     "league_away_goals",
 )
-TEAM_WINDOW = 5
+TEAM_WINDOW = 10
+VENUE_WINDOW = 5
 LEAGUE_WINDOW = 2000
 FALLBACK_HOME_GOALS = 1.45
 FALLBACK_AWAY_GOALS = 1.15
+INITIAL_ELO_RATING = 1500.0
+ELO_K_FACTOR = 20.0
+ELO_HOME_ADVANTAGE = 65.0
 TRAINING_SEASONS = (2023, 2024, 2025)
 STAT_FIELDS = {
     "possession": ("possessionPct", "possession"),
     "shots_on_target": ("shotsOnTarget",),
     "total_shots": ("totalShots",),
+    "shot_assists": ("shotAssists",),
     "fouls": ("foulsCommitted", "fouls"),
 }
+DETAILED_STAT_FIELDS = (
+    "possession",
+    "shots_on_target",
+    "total_shots",
+    "shot_assists",
+    "fouls",
+)
 FINAL_STATUSES = {"STATUS_FINAL", "STATUS_FULL_TIME", "STATUS_AFTER_EXTRA_TIME", "STATUS_AFTER_PENALTIES"}
 
 
@@ -258,20 +278,40 @@ def _team_features(
     venue: str,
     league_home_goals: float,
     league_away_goals: float,
+    elo_rating: float = INITIAL_ELO_RATING,
 ) -> list[float]:
     fallback = (
-        [league_home_goals, league_away_goals, 50.0, 4.0, 12.0, 12.0]
+        [league_home_goals, league_away_goals, 50.0, 4.0, 12.0, 3.0, 12.0]
         if venue == "home"
-        else [league_away_goals, league_home_goals, 50.0, 3.8, 11.0, 13.0]
+        else [league_away_goals, league_home_goals, 50.0, 3.8, 11.0, 2.5, 13.0]
     )
-    fields = ("goals_for", "goals_against", "possession", "shots_on_target", "total_shots", "fouls")
+    fields = (
+        "goals_for",
+        "goals_against",
+        "possession",
+        "shots_on_target",
+        "total_shots",
+        "shot_assists",
+        "fouls",
+    )
+    recent = list(history)
+    venue_history = [
+        match for match in recent if match.get("venue") == venue
+    ][-VENUE_WINDOW:]
+    venue_history = venue_history or recent[-VENUE_WINDOW:]
     return [
         _mean(
-            [float(match[field]) for match in history if match.get(field) is not None],
+            [float(match[field]) for match in recent if match.get(field) is not None],
             fallback[index],
         )
         for index, field in enumerate(fields)
-    ]
+    ] + [
+        _mean([float(match[field]) for match in venue_history], fallback[index])
+        for field, index in (
+            ("goals_for", 0),
+            ("goals_against", 1),
+        )
+    ] + [elo_rating]
 
 
 def _league_averages(
@@ -289,9 +329,12 @@ def _team_match_record(match: dict[str, Any], side: str) -> dict[str, Any]:
     return {
         "goals_for": match[f"{side}_goals"],
         "goals_against": match[f"{opponent}_goals"],
+        "venue": side,
+        "kickoff": match["kickoff"],
         "possession": stats.get("possession"),
         "shots_on_target": stats.get("shots_on_target"),
         "total_shots": stats.get("total_shots"),
+        "shot_assists": stats.get("shot_assists"),
         "fouls": stats.get("fouls"),
     }
 
@@ -310,6 +353,7 @@ def build_training_data(
     league_history: defaultdict[str, deque[tuple[int, int]]] = defaultdict(
         lambda: deque(maxlen=LEAGUE_WINDOW)
     )
+    team_ratings: defaultdict[str, float] = defaultdict(lambda: INITIAL_ELO_RATING)
     training_rows: list[dict[str, Any]] = []
 
     offset = 0
@@ -327,12 +371,14 @@ def build_training_data(
                 "home",
                 league_home,
                 league_away,
+                team_ratings[match["home_team_id"]],
             )
             away_features = _team_features(
                 team_history[match["away_team_id"]],
                 "away",
                 league_home,
                 league_away,
+                team_ratings[match["away_team_id"]],
             )
             if match["season_year"] in training_seasons:
                 training_rows.append({
@@ -343,9 +389,24 @@ def build_training_data(
                     "targets": [match["home_goals"], match["away_goals"]],
                 })
 
+        rating_changes: defaultdict[str, float] = defaultdict(float)
         for match in same_kickoff:
             home_id = match["home_team_id"]
             away_id = match["away_team_id"]
+            if home_id and away_id:
+                home_rating = team_ratings[home_id]
+                away_rating = team_ratings[away_id]
+                expected_home = 1 / (
+                    1 + 10 ** ((away_rating - home_rating - ELO_HOME_ADVANTAGE) / 400)
+                )
+                actual_home = (
+                    1.0 if match["home_goals"] > match["away_goals"]
+                    else 0.5 if match["home_goals"] == match["away_goals"]
+                    else 0.0
+                )
+                change = ELO_K_FACTOR * (actual_home - expected_home)
+                rating_changes[home_id] += change
+                rating_changes[away_id] -= change
             if home_id:
                 team_history[home_id].append(_team_match_record(match, "home"))
             if away_id:
@@ -353,6 +414,8 @@ def build_training_data(
             league_history[match["league_id"]].append(
                 (match["home_goals"], match["away_goals"])
             )
+        for team_id, change in rating_changes.items():
+            team_ratings[team_id] += change
         offset = group_end
 
     final_teams = {
@@ -364,9 +427,61 @@ def build_training_data(
                     "home",
                     FALLBACK_HOME_GOALS,
                     FALLBACK_AWAY_GOALS,
+                    team_ratings[team_id],
+                )
+            ],
+            "home_stats": [
+                round(value, 4)
+                for value in _team_features(
+                    history,
+                    "home",
+                    FALLBACK_HOME_GOALS,
+                    FALLBACK_AWAY_GOALS,
+                    team_ratings[team_id],
+                )
+            ],
+            "away_stats": [
+                round(value, 4)
+                for value in _team_features(
+                    history,
+                    "away",
+                    FALLBACK_HOME_GOALS,
+                    FALLBACK_AWAY_GOALS,
+                    team_ratings[team_id],
                 )
             ],
             "matches": len(history),
+            "home_matches": sum(match["venue"] == "home" for match in history),
+            "away_matches": sum(match["venue"] == "away" for match in history),
+            "stats_matches": sum(
+                any(
+                    match.get(field) is not None
+                    for field in DETAILED_STAT_FIELDS
+                )
+                for match in history
+            ),
+            "complete_stats_matches": sum(
+                all(match.get(field) is not None for field in DETAILED_STAT_FIELDS)
+                for match in history
+            ),
+            "home_stats_matches": sum(
+                match["venue"] == "home"
+                and any(
+                    match.get(field) is not None
+                    for field in DETAILED_STAT_FIELDS
+                )
+                for match in history
+            ),
+            "away_stats_matches": sum(
+                match["venue"] == "away"
+                and any(
+                    match.get(field) is not None
+                    for field in DETAILED_STAT_FIELDS
+                )
+                for match in history
+            ),
+            "data_through": max(match["kickoff"] for match in history)[:10],
+            "elo_rating": round(team_ratings[team_id], 2),
         }
         for team_id, history in team_history.items()
         if team_id
@@ -383,10 +498,11 @@ def build_training_data(
 
 
 def _poisson_baseline(features: list[float]) -> tuple[float, float]:
-    league_home = max(features[12], 0.2)
-    league_away = max(features[13], 0.2)
-    home_goals = features[0] * features[7] / league_home
-    away_goals = features[6] * features[1] / league_away
+    away_offset = (len(features) - 2) // 2
+    league_home = max(features[-2], 0.2)
+    league_away = max(features[-1], 0.2)
+    home_goals = features[0] * features[away_offset + 1] / league_home
+    away_goals = features[away_offset] * features[1] / league_away
     return max(0.2, min(home_goals, 4.5)), max(0.2, min(away_goals, 4.5))
 
 
@@ -703,7 +819,7 @@ def train_and_export(
     models, validation, blend_weights = _fit_forests(rows)
     training_dates = [row["kickoff"] for row in rows]
     payload = {
-        "version": "espn-hybrid-" + "-".join(map(str, training_seasons)) + "-v1",
+        "version": "espn-hybrid-" + "-".join(map(str, training_seasons)) + "-v2",
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "training_seasons": list(training_seasons),
         "training_matches": len(rows),

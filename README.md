@@ -128,9 +128,30 @@ sur la même origine, sans serveur Python séparé.
 L'historique est accessible via `GET /api/matches/history`. En local, les
 propositions archivées sont enregistrées à côté du CSV des matchs dans un fichier
 `.history.csv`; sur Cloudflare, elles sont conservées dans le Durable Object.
-Jusqu'aux 500 propositions les plus récentes sont gardées. L'archive commence
-lorsque cette version est activée et contient les pronostics calculés avant le
-coup d'envoi, sans résultat final ajouté.
+Jusqu'aux 500 propositions les plus récentes sont gardées. Le chargement de
+l'historique synchronise par lots les scores finaux ESPN à partir de l'identifiant
+du match, de la compétition et de la date, sans modifier les probabilités ou le
+pronostic initial. Chaque appel vérifie au plus 40 calendriers compétition/date;
+les matchs encore en attente sont réessayés après six heures.
+
+L'archive affiche les scores et évalue séparément chaque version du modèle avec le
+Brier 1N2 (somme des trois issues), la perte logarithmique 1N2, le Brier Over 2,5,
+le Brier BTTS et une courbe de calibration Over 2,5. Les matchs sans score final ou
+sans probabilités valides sont exclus du calcul concerné; chaque métrique indique
+son nombre d'observations. Les anciennes archives ne peuvent être évaluées que si
+elles contiennent un identifiant ESPN, une ligue et une date exploitables.
+Les pronostics qui n'ont jamais été archivés ne peuvent pas être reconstruits
+rétroactivement.
+
+Le détail par compétition compare chaque marché aux probabilités Poisson d'une
+référence calculée à partir des seuls résultats archivés antérieurs dans cette
+compétition. Les rencontres au même coup d'envoi ne s'influencent pas; une
+référence n'est produite qu'après 20 résultats antérieurs, et 30 comparaisons
+sont requises avant de considérer un réajustement. Aucun ajustement automatique
+n'est appliqué. Les cartes peuvent aussi afficher la forme et le stade transmis
+par ESPN. Le flux calendrier utilisé ne fournit pas de compositions probables,
+blessures/suspensions, jours de repos, déplacements détaillés ou météo; ces
+éléments ne sont donc pas supposés ni intégrés aux probabilités.
 
 #### Déploiement complet sur Cloudflare
 
@@ -198,7 +219,11 @@ résultats ESPN : une forêt aléatoire compacte estime les buts attendus, puis
 combine cette estimation à un modèle de buts de Poisson. Les probabilités de
 Over/Under 2,5, BTTS et 1N2 sont dérivées des buts attendus. Les caractéristiques
 comprennent les buts, la possession, les tirs cadrés, les tirs totaux et les
-fautes des cinq derniers matchs terminés disponibles pour chaque équipe.
+fautes des dix derniers matchs terminés disponibles pour chaque équipe. Le modèle
+ajoute les buts marqués/encaissés dans les cinq derniers matchs joués au même
+lieu (domicile ou extérieur) et une note Elo actualisée avant chaque rencontre
+pour tenir compte du niveau des adversaires. Les tirs assistés ESPN servent
+d'indicateur complémentaire de création d'occasions.
 
 Pour collecter les scores ESPN, entraîner le modèle et régénérer son module
 embarqué dans le Worker :
@@ -225,8 +250,15 @@ dans `worker/trained-model.js` et ne nécessite aucune requête supplémentaire
 du Worker à l'exécution.
 
 Les statistiques publiées par ESPN peuvent être absentes pour certaines
-compétitions ou équipes; le modèle utilise alors les moyennes disponibles et
-indique un niveau de confiance réduit pour les équipes sans historique récent.
+compétitions ou équipes. Chaque analyse affiche la date des données, le nombre
+de matchs récents et de matchs domicile/extérieur disponibles, ainsi que la
+couverture des statistiques (au moins une statistique disponible et couverture
+complète des indicateurs suivis). En l'absence d'historique ESPN,
+le modèle utilise des moyennes de ligue ou globales et le signale explicitement;
+les statistiques détaillées manquantes sont remplacées par leurs moyennes de
+référence. ESPN ne fournit pas de xG dans les statistiques de match présentes dans
+les archives collectées; les buts attendus affichés sont les prévisions du
+modèle, pas des xG ESPN.
 Les probabilités sont des estimations statistiques, pas des garanties de
 résultat.
 

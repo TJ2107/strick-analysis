@@ -4,6 +4,8 @@ import numpy as np
 
 from modules.espn_model import analyze_espn_fixture, load_trained_model
 from scripts.train_espn_model import (
+    FEATURE_NAMES,
+    TEAM_WINDOW,
     _event_to_match,
     _market_brier_score,
     _poisson_baseline,
@@ -35,12 +37,14 @@ def _match(
             "possession": 52.5,
             "shots_on_target": 5.0,
             "total_shots": 12.0,
+            "shot_assists": 3.0,
             "fouls": 10.0,
         },
         "away_stats": {
             "possession": 47.5,
             "shots_on_target": 3.0,
             "total_shots": 8.0,
+            "shot_assists": 2.0,
             "fouls": 13.0,
         },
     }
@@ -72,6 +76,7 @@ class EspnModelTests(unittest.TestCase):
                             {"name": "possessionPct", "displayValue": "52.5"},
                             {"name": "shotsOnTarget", "displayValue": "5"},
                             {"name": "totalShots", "displayValue": "12"},
+                            {"name": "shotAssists", "displayValue": "3"},
                             {"name": "foulsCommitted", "displayValue": "10"},
                         ],
                     },
@@ -94,6 +99,7 @@ class EspnModelTests(unittest.TestCase):
         self.assertEqual(match["home_goals"], 2)
         self.assertEqual(match["home_stats"]["possession"], 52.5)
         self.assertEqual(match["home_stats"]["shots_on_target"], 5)
+        self.assertEqual(match["home_stats"]["shot_assists"], 3)
         self.assertIsNone(match["away_stats"]["possession"])
 
     def test_pre_match_features_exclude_matches_with_the_same_kickoff_time(self):
@@ -110,6 +116,32 @@ class EspnModelTests(unittest.TestCase):
         self.assertEqual(rows[2]["features"][0], 2)
         self.assertEqual(rows[2]["features"][1], 0)
         self.assertEqual(rows[2]["features"][2], 52.5)
+
+    def test_features_use_recent_venue_splits_and_pre_match_opponent_rating(self):
+        matches = [
+            _match(
+                f"match-{index}",
+                f"2023-08-{index:02d}T12:00:00+00:00",
+                "team",
+                f"opponent-{index}",
+                2,
+                0,
+            )
+            for index in range(1, 12)
+        ]
+
+        rows, state = build_training_data(matches)
+
+        self.assertEqual(TEAM_WINDOW, 10)
+        self.assertEqual(len(FEATURE_NAMES), 22)
+        self.assertEqual(rows[-1]["features"][0], 2)
+        self.assertEqual(rows[-1]["features"][7], 2)
+        self.assertGreater(rows[-1]["features"][9], 1500)
+        self.assertEqual(state["teams"]["team"]["home_matches"], 10)
+        self.assertEqual(state["teams"]["team"]["complete_stats_matches"], 10)
+        self.assertEqual(len(state["teams"]["team"]["home_stats"]), 10)
+        self.assertEqual(len(state["teams"]["team"]["away_stats"]), 10)
+        self.assertEqual(state["teams"]["team"]["data_through"], "2023-08-11")
 
     def test_training_only_uses_the_selected_espn_season_years(self):
         matches = [
@@ -204,6 +236,47 @@ class EspnModelTests(unittest.TestCase):
             1.0,
             places=2,
         )
+        self.assertFalse(result["data_coverage"]["used_fallback"])
+        expected_window = 10 if len(model.get("features", [])) > 14 else 5
+        self.assertEqual(
+            result["data_coverage"]["home_team"]["window"],
+            expected_window,
+        )
+
+    def test_inference_reports_league_fallback_for_teams_without_recent_matches(self):
+        model = {
+            "version": "espn-hybrid-test",
+            "features": ["feature"] * 22,
+            "blend_weights": {"home": 0.65, "away": 0.65},
+            "global_baseline": {"home": 1.45, "away": 1.15},
+            "leagues": {"eng.1": {"home": 1.5, "away": 1.1}},
+            "teams": {"partial-home": {"matches": 3}},
+            "forests": {
+                "home": [{
+                    "left": [-1], "right": [-1], "feature": [-2],
+                    "threshold": [-2.0], "value": [1.5],
+                }],
+                "away": [{
+                    "left": [-1], "right": [-1], "feature": [-2],
+                    "threshold": [-2.0], "value": [1.2],
+                }],
+            },
+        }
+        fixture = {
+            "home_team_id": "partial-home",
+            "away_team_id": "missing-away",
+            "league_id": "eng.1",
+            "match_date": "2026-12-22",
+            "match_time": "18:30",
+        }
+
+        result = analyze_espn_fixture(fixture, model)
+
+        self.assertTrue(result["data_coverage"]["used_fallback"])
+        self.assertEqual(result["data_coverage"]["home_team"]["window"], 10)
+        self.assertEqual(result["data_coverage"]["home_team"]["recent_matches"], 3)
+        self.assertTrue(result["data_coverage"]["home_team"]["used_fallback"])
+        self.assertEqual(result["data_coverage"]["away_team"]["recent_matches"], 0)
 
 
 if __name__ == "__main__":
