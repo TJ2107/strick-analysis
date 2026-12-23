@@ -205,6 +205,8 @@ les navigateurs compatibles. Utiliser **Installer** dans l’application ou, sur
 iOS, **Partager → Sur l’écran d’accueil** dans Safari. Après une première
 visite en ligne, l’interface et le dernier calendrier chargé restent accessibles
 hors ligne; l’actualisation des matchs nécessite une connexion.
+Le logo fourni est utilisé dans l’interface, le favicon et les icônes PWA
+(192, 512 et variante maskable) ainsi que l’icône Apple Touch 180 × 180.
 
 Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
 

@@ -950,10 +950,10 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#" aria-label="Strick Analysis, accueil">
-          <span className="brand-mark">S</span>
-          <span className="brand-name">
-            STRICK<span>ANALYSIS</span>
-          </span>
+          <picture className="brand-picture">
+            <source media="(max-width: 880px)" srcSet="/icons/icon-192.png" />
+            <img className="brand-logo" src="/icons/logo-lockup.png" alt="" width="184" height="95" />
+          </picture>
         </a>
 
         <div className="sidebar-label">ESPACE DE TRAVAIL</div>

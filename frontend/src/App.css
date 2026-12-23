@@ -31,36 +31,20 @@
   text-decoration: none;
 }
 
-.brand-mark {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid rgba(118, 227, 202, 0.44);
-  border-radius: 10px;
-  background: linear-gradient(145deg, rgba(118, 227, 202, 0.22), rgba(118, 227, 202, 0.04));
-  color: var(--cyan);
-  font-family: var(--display);
-  font-size: 19px;
-  font-weight: 700;
+.brand-picture {
+  display: block;
+  width: 184px;
+  height: 95px;
+  flex: 0 0 auto;
+  line-height: 0;
 }
 
-.brand-name {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-family: var(--display);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.11em;
-}
-
-.brand-name span {
-  color: #71817e;
-  font-family: var(--mono);
-  font-size: 8px;
-  font-weight: 400;
-  letter-spacing: 0.22em;
+.brand-logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  mix-blend-mode: screen;
 }
 
 .sidebar-label {
@@ -2046,7 +2030,16 @@
     padding: 0;
   }
 
-  .brand-name,
+  .brand-picture {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-logo {
+    mix-blend-mode: normal;
+    object-fit: cover;
+  }
+
   .sidebar-label,
   .nav-item > span:not(.nav-icon),
   .sidebar-note,

@@ -1,11 +1,17 @@
-const STATIC_CACHE = 'strick-analysis-static-v1'
+const STATIC_CACHE = 'strick-analysis-static-v2'
 const API_CACHE = 'strick-analysis-api-v1'
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
+  '/icons/favicon.ico',
+  '/icons/favicon-16.png',
+  '/icons/favicon-32.png',
+  '/icons/apple-touch-icon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-512-maskable.png',
+  '/icons/logo-lockup.png',
 ]
 const CURRENT_CACHES = [STATIC_CACHE, API_CACHE]
 
