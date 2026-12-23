@@ -15,7 +15,7 @@ import {
   utcDateKey,
 } from "./football.js";
 import { TRAINED_MODEL } from "./trained-model.js";
-import { fetchScheduleGroup } from "./schedule-service.js";
+import scheduleService, { fetchScheduleGroup } from "./schedule-service.js";
 import { buildScheduleCoverage } from "./schedule-coverage.js";
 import {
   ESPN_LEAGUE_IDS,
@@ -440,6 +440,33 @@ test("requests at most 48 scoreboards per six-league service invocation", async 
     fixtures: 0,
     error_summaries: [],
   });
+});
+
+test("routes schedule requests through the configured ESPN egress binding", async () => {
+  const requests = [];
+  const response = await scheduleService.fetch(
+    new Request("https://schedule.internal/fixtures?leagues=gre.1"),
+    {
+      ESPN_EGRESS: {
+        async fetch(input, init) {
+          requests.push({ url: new URL(input).href, signal: init.signal });
+          return Response.json({
+            leagues: [{ name: "Greek Super League" }],
+            events: [],
+          });
+        },
+      },
+    },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(requests.length, 8);
+  assert.ok(requests.every(({ url }) =>
+    url.startsWith("https://site.api.espn.com/apis/site/v2/sports/soccer/gre.1/scoreboard?"),
+  ));
+  const result = await response.json();
+  assert.equal(result.failed_requests, 0);
+  assert.equal(result.competition_coverage[0].league_id, "gre.1");
 });
 
 test("reports partial ESPN schedule failures by competition", async () => {

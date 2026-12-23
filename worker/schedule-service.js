@@ -3,6 +3,7 @@ import {
   uniqueMatches,
   utcDateKey,
 } from "./football.js";
+import { createEspnFetch } from "./espn-fetch.js";
 import { isEspnLeagueId } from "./leagues.js";
 
 const DAYS_AHEAD_INCLUSIVE = 7;
@@ -114,14 +115,19 @@ export async function fetchScheduleGroup(
 }
 
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     try {
       const leagueIds = new URL(request.url).searchParams.get("leagues");
-      return Response.json(await fetchScheduleGroup(leagueIds));
+      const fetchEspn = createEspnFetch(env?.ESPN_EGRESS);
+      return Response.json(await fetchScheduleGroup(leagueIds, fetchEspn));
     } catch (error) {
       console.error("Could not load ESPN fixtures:", error);
       return Response.json(
-        { detail: "Impossible de récupérer les calendriers ESPN." },
+        {
+          detail: error instanceof Error
+            ? error.message
+            : "Impossible de récupérer les calendriers ESPN.",
+        },
         { status: 502 },
       );
     }

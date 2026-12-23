@@ -3,5 +3,8 @@
   "name": "strick-analysis-schedule-6",
   "main": "../../schedule-service.js",
   "compatibility_date": "2026-12-21",
-  "workers_dev": false
+  "workers_dev": false,
+  "vpc_networks": [
+    { "binding": "ESPN_EGRESS", "network_id": "cf1:network", "remote": true }
+  ]
 }

@@ -15,6 +15,7 @@ import {
   groupLeagueIds,
   isEspnLeagueId,
 } from "./leagues.js";
+import { createEspnFetch } from "./espn-fetch.js";
 import { buildScheduleCoverage } from "./schedule-coverage.js";
 import { SCOREBOARDS_PER_COMPETITION } from "./schedule-service.js";
 
@@ -290,6 +291,9 @@ async function syncHistoryResults(env, history) {
   const orderedGroups = [...groups.values()]
     .sort((first, second) => first.date.localeCompare(second.date))
     .slice(0, MAX_RESULT_SCOREBOARD_REQUESTS);
+  const fetchEspn = orderedGroups.length
+    ? createEspnFetch(env.ESPN_EGRESS)
+    : fetch;
 
   for (let offset = 0; offset < orderedGroups.length; offset += 6) {
     const batch = orderedGroups.slice(offset, offset + 6);
@@ -301,7 +305,7 @@ async function syncHistoryResults(env, history) {
       url.searchParams.set("limit", "100");
 
       try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        const response = await fetchEspn(url, { signal: AbortSignal.timeout(10_000) });
         if (!response.ok) {
           throw new Error(`ESPN returned HTTP ${response.status}.`);
         }

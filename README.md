@@ -173,6 +173,15 @@ de 50 sous-requêtes. Le Worker principal effectue au plus 41 sous-requêtes par
 actualisation, cache compris. Chaque Worker de calendrier reste déployé comme
 un projet Workers Builds distinct dans le même dépôt.
 
+Les appels ESPN sortants passent par la liaison VPC `ESPN_EGRESS` (`cf1:network`)
+sur le Worker principal et les six Workers de calendrier. Le compte Cloudflare
+doit avoir Gateway configuré avec des IP d’egress dédiées et une politique de
+sortie correspondante; cette fonctionnalité nécessite l’extension Zero Trust
+Enterprise Dedicated Egress. Faire autoriser ces IP (IPv4 et IPv6) par ESPN
+avant de relancer une synchronisation. L’identité de déploiement des Workers
+doit également disposer du rôle **Connectivity Directory Admin** pour créer
+les liaisons VPC.
+
 Le tableau de bord propose aussi les filtres par date (aujourd’hui, demain,
 week-end et semaine), par confédération et par compétition. Le menu compétition
 reprend l’index officiel ESPN des ligues, y compris celles sans match à venir;
@@ -229,8 +238,9 @@ Pour connecter le dépôt GitHub à Cloudflare Workers Builds :
    projets de calendrier se déploient séparément à chaque push.
 
 Après cette connexion, chaque push sur `main` déploie les Workers et le
-frontend sans conteneur ni forfait Workers Paid. Le Durable Object utilise le
-stockage SQLite disponible sur Free.
+frontend. Le Durable Object utilise le stockage SQLite disponible sur Free;
+la sortie ESPN dédiée requiert toutefois l’extension Cloudflare Zero Trust
+Enterprise décrite ci-dessus.
 
 Le Worker Cloudflare utilise un modèle hybride entraîné hors ligne à partir des
 résultats ESPN : une forêt aléatoire compacte estime les buts attendus, puis
