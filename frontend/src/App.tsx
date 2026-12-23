@@ -520,9 +520,15 @@ function App() {
   const [analysisSocialOptionsOpen, setAnalysisSocialOptionsOpen] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
   const [shareError, setShareError] = useState('')
+  const [showSplash, setShowSplash] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setShowSplash(false), 5_000)
+    return () => window.clearTimeout(timeout)
+  }, [])
 
   async function loadApiHealth() {
     try {
@@ -948,7 +954,15 @@ function App() {
 
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      {showSplash && (
+        <div className="splash-screen" role="status" aria-live="polite">
+          <div className="splash-content">
+            <img className="splash-logo" src="/icons/logo-lockup.png" alt="Strick Analysis" />
+            <h1 className="splash-title">Le jeu, éclairé par les données.</h1>
+          </div>
+        </div>
+      )}
+      <aside className="sidebar" aria-hidden={showSplash} inert={showSplash}>
         <a className="brand" href="#" aria-label="Strick Analysis, accueil">
           <picture className="brand-picture">
             <source media="(max-width: 880px)" srcSet="/icons/icon-192.png" />
@@ -984,7 +998,7 @@ function App() {
         </div>
       </aside>
 
-      <main className="main-content">
+      <main className="main-content" aria-hidden={showSplash} inert={showSplash}>
         <header className="topbar">
           <div className="breadcrumbs">
             <span>Strick Analysis</span>

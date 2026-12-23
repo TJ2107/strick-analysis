@@ -10,6 +10,61 @@
     var(--bg);
 }
 
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 43%, rgba(35, 91, 77, 0.18), transparent 44%),
+    #080d0e;
+  animation: splash-appear 420ms ease-out both;
+}
+
+.splash-content {
+  display: flex;
+  width: min(100%, 620px);
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.splash-logo {
+  display: block;
+  width: min(80vw, 460px);
+  height: auto;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 12px 32px rgba(37, 135, 174, 0.16));
+}
+
+.splash-title {
+  margin: 30px 0 0;
+  color: var(--text);
+  font-family: var(--display);
+  font-size: clamp(24px, 4vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+@keyframes splash-appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-screen {
+    animation: none;
+  }
+}
+
 .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
