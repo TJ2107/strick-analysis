@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatAnalysisShareText } from '../src/share-analysis.ts'
+import {
+  formatAnalysisShareText,
+  formatFinalScoreShareText,
+  hasSynchronizedFinalScore,
+} from '../src/share-analysis.ts'
 
 test('formats the selected period and the visible match probabilities for sharing', () => {
   const text = formatAnalysisShareText(
@@ -25,4 +29,44 @@ test('formats the selected period and the visible match probabilities for sharin
   assert.match(text, /1N2 : 50% \/ 25% \/ 25%/)
   assert.match(text, /Plus de 2,5 : 60%/)
   assert.match(text, /© Empreintes Technologies 2026/)
+})
+
+test('formats and shares a synchronized final score', () => {
+  const match = {
+    home_team: 'Équipe locale',
+    away_team: 'Équipe visiteuse',
+    league: 'Ligue de test',
+    kickoff_label: 'Aujourd’hui · 18:30',
+    result_status: 'FINAL',
+    home_score: 2,
+    away_score: '0',
+    bet: 'Victoire domicile',
+  }
+
+  assert.equal(hasSynchronizedFinalScore(match), true)
+  const text = formatFinalScoreShareText(match)
+  assert.match(text, /Équipe locale 2 – 0 Équipe visiteuse/)
+  assert.match(text, /Pronostic initial : Victoire domicile/)
+  assert.match(text, /Résultat final synchronisé/)
+  assert.match(text, /© Empreintes Technologies 2026/)
+})
+
+test('does not treat pending or invalid scores as synchronized final results', () => {
+  const match = {
+    home_team: 'Équipe locale',
+    away_team: 'Équipe visiteuse',
+    league: 'Ligue de test',
+    kickoff_label: 'Aujourd’hui · 18:30',
+    result_status: 'FINAL',
+    home_score: '',
+    away_score: 1,
+  }
+
+  assert.equal(hasSynchronizedFinalScore(match), false)
+  assert.throws(() => formatFinalScoreShareText(match), /score final synchronisé/)
+  assert.equal(
+    hasSynchronizedFinalScore({ ...match, result_status: 'IN_PROGRESS', home_score: 0 }),
+    false,
+  )
+  assert.equal(hasSynchronizedFinalScore({ ...match, home_score: 1.5 }), false)
 })

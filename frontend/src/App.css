@@ -1116,6 +1116,44 @@
   color: #ffc0ad;
 }
 
+.match-share-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 11px;
+}
+
+.match-share-button {
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(118, 227, 202, 0.27);
+  border-radius: 6px;
+  background: rgba(118, 227, 202, 0.09);
+  color: #b6f1e2;
+  cursor: pointer;
+  font-size: 9px;
+}
+
+.match-share-button:hover:not(:disabled) {
+  border-color: rgba(118, 227, 202, 0.58);
+  background: rgba(118, 227, 202, 0.15);
+}
+
+.match-share-button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.match-share-feedback {
+  color: #b6f1e2;
+  font-size: 10px;
+}
+
+.match-share-feedback.error {
+  color: #ffc0ad;
+}
+
 .period-filter {
   min-height: 34px;
   padding: 0 12px;

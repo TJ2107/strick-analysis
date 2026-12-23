@@ -2,7 +2,13 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
-import { createAnalysisCardFiles, formatAnalysisShareText } from './share-analysis'
+import {
+  createAnalysisCardFiles,
+  createFinalScoreCardFile,
+  formatAnalysisShareText,
+  formatFinalScoreShareText,
+  hasSynchronizedFinalScore,
+} from './share-analysis'
 import './App.css'
 
 interface Match {
@@ -1749,8 +1755,14 @@ function MatchCard({ match, index, archived = false }: {
   index: number
   archived?: boolean
 }) {
+  const [sharingFinalScore, setSharingFinalScore] = useState(false)
+  const [finalScoreShareMessage, setFinalScoreShareMessage] = useState<{
+    error: boolean
+    text: string
+  } | null>(null)
   const confidence = Math.min(10, Math.max(0, Number(match.confidence) || 0))
   const confidenceTone = confidence >= 7 ? 'high' : confidence >= 5 ? 'medium' : 'low'
+  const shareableFinalScore = archived && hasSynchronizedFinalScore(match)
   const dataCoverage = match.data_coverage
   const homeForm = formOutcomes(match.home_form)
   const awayForm = formOutcomes(match.away_form)
@@ -1766,6 +1778,44 @@ function MatchCard({ match, index, archived = false }: {
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase())
       .join('')
+
+  async function shareFinalScore() {
+    if (!shareableFinalScore) return
+
+    setSharingFinalScore(true)
+    setFinalScoreShareMessage(null)
+    try {
+      const shareMatch = { ...match, kickoff_label: kickoff(match) }
+      const text = formatFinalScoreShareText(shareMatch)
+      const file = await createFinalScoreCardFile(shareMatch)
+      const title = `Strick Analysis · ${match.home_team} – ${match.away_team}`
+
+      if (typeof navigator.share === 'function') {
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ title, text, files: [file] })
+        } else {
+          await navigator.share({ title, text, url: window.location.href })
+        }
+        setFinalScoreShareMessage({ error: false, text: 'Résultat partagé.' })
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        setFinalScoreShareMessage({
+          error: false,
+          text: 'Résultat copié. Vous pouvez le coller sur vos réseaux sociaux.',
+        })
+      } else {
+        throw new Error('Partage indisponible dans ce navigateur.')
+      }
+    } catch (shareError) {
+      if (shareError instanceof DOMException && shareError.name === 'AbortError') return
+      setFinalScoreShareMessage({
+        error: true,
+        text: shareError instanceof Error ? shareError.message : 'Impossible de partager ce résultat.',
+      })
+    } finally {
+      setSharingFinalScore(false)
+    }
+  }
 
   return (
     <article className="match-card" style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}>
@@ -1795,13 +1845,10 @@ function MatchCard({ match, index, archived = false }: {
             <span className="home-label">DOMICILE</span>
           </div>
           <span
-            className={`versus${archived && match.result_status === 'FINAL' ? ' final-score' : ''}`}
-            aria-label={archived && match.result_status === 'FINAL' ? 'Score final' : undefined}
+            className={`versus${shareableFinalScore ? ' final-score' : ''}`}
+            aria-label={shareableFinalScore ? 'Score final' : undefined}
           >
-            {archived &&
-            match.result_status === 'FINAL' &&
-            Number.isFinite(Number(match.home_score)) &&
-            Number.isFinite(Number(match.away_score))
+            {shareableFinalScore
               ? `${match.home_score} – ${match.away_score}`
               : 'VS'}
           </span>
@@ -1868,6 +1915,27 @@ function MatchCard({ match, index, archived = false }: {
           <span className="recommendation-mark">↗</span>
           <span>{match.bet || 'Analyse disponible'}</span>
         </div>
+        {shareableFinalScore && (
+          <div className="match-share-actions">
+            <button
+              className="match-share-button"
+              type="button"
+              onClick={() => void shareFinalScore()}
+              disabled={sharingFinalScore}
+              aria-label={`Partager le score final de ${match.home_team} contre ${match.away_team}`}
+            >
+              {sharingFinalScore ? 'Préparation…' : '↗ Partager le résultat'}
+            </button>
+            {finalScoreShareMessage && (
+              <span
+                className={`match-share-feedback${finalScoreShareMessage.error ? ' error' : ''}`}
+                role={finalScoreShareMessage.error ? 'alert' : 'status'}
+              >
+                {finalScoreShareMessage.text}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="match-insights">

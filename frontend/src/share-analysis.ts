@@ -3,6 +3,9 @@ export interface ShareAnalysisMatch {
   away_team: string
   league: string
   kickoff_label: string
+  result_status?: string
+  home_score?: number | string
+  away_score?: number | string
   bet?: string
   confidence?: number
   prob_over_2_5?: number
@@ -20,9 +23,43 @@ const CARD_HEADER_HEIGHT = 248
 const CARD_ROW_HEIGHT = 174
 const CARD_FOOTER_HEIGHT = 94
 
+type FinalScoreFields = Pick<ShareAnalysisMatch, 'result_status' | 'home_score' | 'away_score'>
+
+function finalScore(match: FinalScoreFields) {
+  if (match.result_status !== 'FINAL') return null
+
+  const parseScore = (value: number | string | undefined) => {
+    if (value === undefined || value === null || String(value).trim() === '') return null
+    const score = Number(value)
+    return Number.isInteger(score) && score >= 0 ? score : null
+  }
+  const home = parseScore(match.home_score)
+  const away = parseScore(match.away_score)
+  return home === null || away === null ? null : { home, away }
+}
+
+export function hasSynchronizedFinalScore(match: FinalScoreFields) {
+  return finalScore(match) !== null
+}
+
 function percentage(value: number | undefined) {
   if (value === undefined || !Number.isFinite(value)) return '—'
   return `${Math.round(value <= 1 ? value * 100 : value)}%`
+}
+
+export function formatFinalScoreShareText(match: ShareAnalysisMatch) {
+  const score = finalScore(match)
+  if (!score) throw new Error('Ce match ne possède pas de score final synchronisé.')
+
+  const details = match.bet?.trim()
+  return [
+    'STRICK ANALYSIS · RÉSULTAT FINAL',
+    `${match.league || 'Compétition'} · ${match.kickoff_label}`,
+    `${match.home_team} ${score.home} – ${score.away} ${match.away_team}`,
+    details ? `Pronostic initial : ${details}` : null,
+    '',
+    'Résultat final synchronisé · © Empreintes Technologies 2026',
+  ].filter(Boolean).join('\n')
 }
 
 function matchSummary(match: ShareAnalysisMatch) {
@@ -103,8 +140,10 @@ function drawMatchRow(
 
   context.font = '500 18px Arial, sans-serif'
   context.fillStyle = '#c2ceca'
+  const score = finalScore(match)
   const probabilities =
-    `1N2 ${percentage(match.prob_home_win)} / ${percentage(match.prob_draw)} / ${percentage(match.prob_away_win)}`
+    `${score ? `SCORE FINAL ${score.home} – ${score.away}   ·   ` : ''}`
+    + `1N2 ${percentage(match.prob_home_win)} / ${percentage(match.prob_draw)} / ${percentage(match.prob_away_win)}`
     + `   ·   +2,5 ${percentage(match.prob_over_2_5)}`
     + `   ·   BTTS ${percentage(match.prob_btts)}`
   context.fillText(probabilities, 80, y + 116, 940)
@@ -146,7 +185,8 @@ function renderCardPage(
   context.fillText('STRICK ANALYSIS', 80, 68)
   context.font = '700 34px Arial, sans-serif'
   context.fillStyle = '#eef4f3'
-  context.fillText('ANALYSES FOOTBALL', 80, 112)
+  const finalResultsPage = matches.length > 0 && matches.every(hasSynchronizedFinalScore)
+  context.fillText(finalResultsPage ? 'RÉSULTATS SYNCHRONISÉS' : 'ANALYSES FOOTBALL', 80, 112)
   context.font = '400 20px Arial, sans-serif'
   context.fillStyle = '#b6f1e2'
   context.fillText(
@@ -202,4 +242,12 @@ export async function createAnalysisCardFiles(
       { type: 'image/png' },
     )
   }))
+}
+
+export async function createFinalScoreCardFile(match: ShareAnalysisMatch): Promise<File> {
+  if (!hasSynchronizedFinalScore(match)) {
+    throw new Error('Ce match ne possède pas de score final synchronisé.')
+  }
+  const blob = await renderCardPage([match], 'Résultat final synchronisé', 1, 1)
+  return new File([blob], 'strick-analysis-score-final.png', { type: 'image/png' })
 }
