@@ -1,9 +1,39 @@
 {
-  "status": "never",
-  "completed_at": null,
-  "model_version": null,
-  "data_through": null,
-  "training_matches": null,
-  "data_collection": null,
-  "message": "Aucun entraînement automatique n’a encore été enregistré."
+  "status": "success",
+  "completed_at": "2026-12-23T04:03:26+00:00",
+  "model_version": "espn-hybrid-2023-2024-2025-2026-v2",
+  "data_through": "2026-12-23",
+  "training_matches": 101866,
+  "data_collection": {
+    "calendar_years": [
+      2022,
+      2023,
+      2024,
+      2025,
+      2026
+    ],
+    "refreshed_calendar_years": [
+      2025,
+      2026
+    ],
+    "training_seasons": [
+      2023,
+      2024,
+      2025,
+      2026
+    ],
+    "failed_scoreboards": 0,
+    "completed_matches_by_season": {
+      "2019": 35,
+      "2020": 49,
+      "2021": 6612,
+      "2022": 25835,
+      "2023": 26146,
+      "2024": 26312,
+      "2025": 27035,
+      "2026": 22373,
+      "2027": 2
+    }
+  },
+  "message": "Entraînement terminé."
 }
