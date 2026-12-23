@@ -1,0 +1,105 @@
+import { getApp, getApps, initializeApp } from 'firebase/app'
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth'
+import {
+  collection,
+  doc,
+  getDocs,
+  getFirestore,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore'
+import { getAuth } from 'firebase/auth'
+import { isStackEntry, type StackEntry } from './stacks'
+
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+}
+
+export const isFirebaseConfigured = Object.values(firebaseConfig).every(
+  (value) => typeof value === 'string' && value.trim().length > 0,
+)
+
+const firebaseApp = isFirebaseConfigured
+  ? getApps().length > 0 ? getApp() : initializeApp(firebaseConfig)
+  : null
+
+export const firebaseAuth = firebaseApp ? getAuth(firebaseApp) : null
+const firestore: Firestore | null = firebaseApp ? getFirestore(firebaseApp) : null
+
+function requireFirestore() {
+  if (!firestore) {
+    throw new Error('Firebase n’est pas configuré. Renseignez les variables VITE_FIREBASE_*.')
+  }
+  return firestore
+}
+
+export async function signInWithGoogle() {
+  if (!firebaseAuth) {
+    throw new Error('Firebase n’est pas configuré. Renseignez les variables VITE_FIREBASE_*.')
+  }
+  await signInWithPopup(firebaseAuth, new GoogleAuthProvider())
+}
+
+export async function signOutFromFirebase() {
+  if (!firebaseAuth) {
+    throw new Error('Firebase n’est pas configuré. Renseignez les variables VITE_FIREBASE_*.')
+  }
+  await signOut(firebaseAuth)
+}
+
+export async function saveUserProfile(user: User) {
+  const database = requireFirestore()
+  await setDoc(doc(database, 'users', user.uid), {
+    displayName: user.displayName,
+    email: user.email,
+    photoURL: user.photoURL,
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function getUserStacks(uid: string): Promise<StackEntry[]> {
+  const database = requireFirestore()
+  const snapshot = await getDocs(collection(database, 'users', uid, 'stacks'))
+  const entries = snapshot.docs.map((stackDocument) => stackDocument.data())
+  if (!entries.every(isStackEntry)) {
+    throw new Error('Les coupons Firestore contiennent des données invalides.')
+  }
+  return entries
+}
+
+export async function replaceUserStacks(uid: string, entries: readonly StackEntry[]) {
+  if (!entries.every(isStackEntry)) {
+    throw new Error('Un coupon contient des données invalides.')
+  }
+
+  const database = requireFirestore()
+  const stacksCollection = collection(database, 'users', uid, 'stacks')
+  const existing = await getDocs(stacksCollection)
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]))
+  const operations: Array<{ id: string; entry?: StackEntry }> = [
+    ...entries.map((entry) => ({ id: entry.id, entry })),
+    ...existing.docs
+      .filter((stackDocument) => !entriesById.has(stackDocument.id))
+      .map((stackDocument) => ({ id: stackDocument.id })),
+  ]
+
+  for (let offset = 0; offset < operations.length; offset += 450) {
+    const batch = writeBatch(database)
+    for (const operation of operations.slice(offset, offset + 450)) {
+      const stackReference = doc(stacksCollection, operation.id)
+      if (operation.entry) batch.set(stackReference, operation.entry)
+      else batch.delete(stackReference)
+    }
+    await batch.commit()
+  }
+}

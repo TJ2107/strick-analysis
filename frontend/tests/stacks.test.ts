@@ -51,6 +51,14 @@ test('rejects invalid odds, stakes, dates, and corrupted saved data', () => {
   assert.throws(() => loadStackEntries(createStorage({
     'strick-analysis-stacks-v1': '[{"id":"bad"}]',
   })), /format invalide/i)
+  assert.throws(() => saveStackEntries(createStorage(), [{
+    id: 'invalid/id',
+    playedOn: '2026-12-23',
+    coupon: 'Coupon',
+    odds: 2,
+    stake: 10,
+    status: 'pending',
+  }]), /données invalides/i)
 })
 
 test('calculates only settled returns and net results', () => {

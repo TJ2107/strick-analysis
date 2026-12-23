@@ -1,0 +1,35 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function ownsUser(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read, write: if ownsUser(userId);
+
+      match /stacks/{stackId} {
+        allow read, delete: if ownsUser(userId);
+        allow create, update: if ownsUser(userId)
+          && request.resource.data.keys().hasOnly([
+            'id', 'playedOn', 'coupon', 'odds', 'stake', 'status'
+          ])
+          && request.resource.data.keys().hasAll([
+            'id', 'playedOn', 'coupon', 'odds', 'stake', 'status'
+          ])
+          && request.resource.data.id == stackId
+          && request.resource.data.playedOn is string
+          && request.resource.data.playedOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.coupon is string
+          && request.resource.data.coupon.size() > 0
+          && request.resource.data.coupon.size() <= 500
+          && request.resource.data.odds is number
+          && request.resource.data.odds > 1
+          && request.resource.data.stake is number
+          && request.resource.data.stake > 0
+          && request.resource.data.status in ['pending', 'validated', 'lost'];
+      }
+    }
+  }
+}

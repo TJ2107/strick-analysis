@@ -125,6 +125,29 @@ interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
 production, le Worker Cloudflare sert l'interface et expose les routes `/api`
 sur la même origine, sans serveur Python séparé.
 
+#### Authentification Google et Firestore
+
+Le frontend peut utiliser Firebase Authentication (fournisseur Google) et
+Firestore pour enregistrer le profil et synchroniser les coupons Stacks de
+chaque compte. Les visiteurs non connectés conservent leurs coupons dans le
+stockage local du navigateur. Lors de la première connexion, ces coupons locaux
+sont importés dans Firestore si le compte ne possède encore aucun coupon; les
+connexions suivantes utilisent les données du compte.
+
+1. Créer une application Web dans la console Firebase, activer Google dans
+   **Authentication > Sign-in method**, puis créer la base dans **Firestore
+   Database**.
+2. Ajouter les variables de configuration de l'application à
+   `frontend/.env.local` en copiant `frontend/.env.example`. Ces valeurs Firebase
+   côté navigateur ne sont pas des secrets; ne placez jamais de clé privée de
+   compte de service dans le frontend.
+3. Ajouter le domaine de l'application locale et celui de production dans
+   **Authentication > Settings > Authorized domains**.
+4. Publier `frontend/firestore.rules` dans l'onglet **Rules** de Firestore. Les
+   règles limitent chaque profil et ses coupons à leur propriétaire.
+5. Redémarrer Vite ou reconstruire et redéployer le frontend pour appliquer la
+   configuration.
+
 `GET /api/health` vérifie le Worker et son cache, et renvoie la fraîcheur des
 données, la couverture du dernier relevé ESPN et les métadonnées du modèle actif.
 Il ne sonde pas ESPN en direct : les erreurs de sources sont celles du dernier

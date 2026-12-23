@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { User } from 'firebase/auth'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
@@ -12,6 +13,7 @@ import {
 } from './share-analysis'
 import { SocialShareActions } from './SocialShareActions'
 import { StacksPanel } from './StacksPanel'
+import { AuthControl } from './AuthControl'
 import './App.css'
 
 interface Match {
@@ -493,6 +495,7 @@ function downloadShareFiles(files: File[]) {
 }
 
 function App() {
+  const [user, setUser] = useState<User | null>(null)
   const [matches, setMatches] = useState<Match[]>([])
   const [sourceCoverage, setSourceCoverage] = useState<SourceCoverage | null>(null)
   const [apiHealth, setApiHealth] = useState<ApiHealthResponse | null>(null)
@@ -529,6 +532,9 @@ function App() {
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
+  const handleUserChange = useCallback((nextUser: User | null) => {
+    setUser(nextUser)
+  }, [])
 
   useEffect(() => {
     const timeout = window.setTimeout(() => setShowSplash(false), 5_000)
@@ -1080,6 +1086,7 @@ function App() {
             <strong>Vue d’ensemble</strong>
           </div>
           <div className="topbar-actions">
+            <AuthControl onUserChange={handleUserChange} />
             <span
               className={`connection ${connectionClass}`}
               title={apiHealthError || connectionLabel}
@@ -1571,7 +1578,7 @@ function App() {
             </footer>
           </section>
 
-          <StacksPanel />
+          <StacksPanel key={user?.uid ?? 'guest'} user={user} />
 
           <section className="matches-section history-section" id="history">
             <div className="section-heading">

@@ -32,11 +32,13 @@ function isValidDateKey(value: unknown): value is string {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-function isStackEntry(value: unknown): value is StackEntry {
+export function isStackEntry(value: unknown): value is StackEntry {
   if (typeof value !== 'object' || value === null) return false
   const entry = value as Record<string, unknown>
   return (
     typeof entry.id === 'string' &&
+    entry.id.trim().length > 0 &&
+    !entry.id.includes('/') &&
     isValidDateKey(entry.playedOn) &&
     typeof entry.coupon === 'string' &&
     entry.coupon.trim().length > 0 &&

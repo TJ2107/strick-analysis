@@ -1,4 +1,6 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import type { User } from 'firebase/auth'
+import { getUserStacks, replaceUserStacks } from './firebase'
 import {
   createStackEntry,
   loadStackEntries,
@@ -37,13 +39,24 @@ const STATUS_LABELS: Record<StackStatus, string> = {
   lost: 'Perdu',
 }
 
-export function StacksPanel() {
+interface StacksPanelProps {
+  user: User | null
+}
+
+export function StacksPanel({ user }: StacksPanelProps) {
   const [initialStorage] = useState(() => {
     try {
-      return { entries: loadStackEntries(window.localStorage), error: '', ready: true }
+      const guestEntries = loadStackEntries(window.localStorage)
+      return {
+        entries: user ? [] : guestEntries,
+        guestEntries,
+        error: '',
+        ready: !user,
+      }
     } catch (error) {
       return {
         entries: [],
+        guestEntries: null,
         error: error instanceof Error
           ? error.message
           : 'Impossible de lire les données Stacks enregistrées.',
@@ -52,7 +65,8 @@ export function StacksPanel() {
     }
   })
   const [entries, setEntries] = useState<StackEntry[]>(initialStorage.entries)
-  const storageReady = initialStorage.ready
+  const [storageReady, setStorageReady] = useState(initialStorage.ready)
+  const [syncing, setSyncing] = useState(Boolean(user))
   const [storageError, setStorageError] = useState(initialStorage.error)
   const [coupon, setCoupon] = useState('')
   const [playedOn, setPlayedOn] = useState(() => localDateKey(new Date()))
@@ -62,7 +76,58 @@ export function StacksPanel() {
 
   const summary = useMemo(() => summarizeStacks(entries), [entries])
 
-  function persist(nextEntries: StackEntry[]) {
+  useEffect(() => {
+    let cancelled = false
+    if (!user) return
+    const guestEntries = initialStorage.guestEntries
+
+    void (async () => {
+      try {
+        const cloudEntries = await getUserStacks(user.uid)
+        const entriesToUse = cloudEntries.length === 0 && guestEntries && guestEntries.length > 0
+          ? guestEntries
+          : cloudEntries
+        if (cloudEntries.length === 0 && guestEntries && guestEntries.length > 0) {
+          await replaceUserStacks(user.uid, guestEntries)
+        }
+        if (!cancelled) {
+          setEntries(entriesToUse)
+          setStorageError(initialStorage.error)
+          setStorageReady(true)
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setStorageError(error instanceof Error
+            ? error.message
+            : 'Impossible de synchroniser les coupons avec Firestore.')
+        }
+      } finally {
+        if (!cancelled) setSyncing(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [initialStorage.error, initialStorage.guestEntries, user])
+
+  async function persist(nextEntries: StackEntry[]) {
+    if (user) {
+      setSyncing(true)
+      try {
+        await replaceUserStacks(user.uid, nextEntries)
+        setEntries(nextEntries)
+        setStorageError('')
+        return true
+      } catch (error) {
+        setStorageError(error instanceof Error
+          ? error.message
+          : 'Impossible de synchroniser les coupons avec Firestore.')
+        return false
+      } finally {
+        setSyncing(false)
+      }
+    }
+
     try {
       saveStackEntries(window.localStorage, nextEntries)
       setEntries(nextEntries)
@@ -76,7 +141,7 @@ export function StacksPanel() {
     }
   }
 
-  function addStack(event: FormEvent<HTMLFormElement>) {
+  async function addStack(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setFormError('')
 
@@ -87,7 +152,7 @@ export function StacksPanel() {
         odds: Number(odds),
         stake: Number(stake),
       }, crypto.randomUUID())
-      if (persist([entry, ...entries])) {
+      if (await persist([entry, ...entries])) {
         setCoupon('')
         setOdds('')
         setStake('')
@@ -97,9 +162,9 @@ export function StacksPanel() {
     }
   }
 
-  function changeStatus(id: string, status: StackStatus) {
+  async function changeStatus(id: string, status: StackStatus) {
     try {
-      persist(updateStackStatus(entries, id, status))
+      await persist(updateStackStatus(entries, id, status))
     } catch (error) {
       setStorageError(error instanceof Error ? error.message : 'Impossible de modifier ce coupon.')
     }
@@ -107,7 +172,7 @@ export function StacksPanel() {
 
   function deleteEntry(id: string) {
     if (!window.confirm('Supprimer ce coupon de vos Stacks ?')) return
-    persist(removeStackEntry(entries, id))
+    void persist(removeStackEntry(entries, id))
   }
 
   return (
@@ -127,7 +192,11 @@ export function StacksPanel() {
       </div>
 
       <p className="stacks-storage-note">
-        Vos coupons sont enregistrés dans le stockage local de ce navigateur et ne sont pas synchronisés.
+        {user
+          ? syncing
+            ? 'Synchronisation de vos coupons avec Firestore…'
+            : 'Vos coupons sont enregistrés dans votre compte et synchronisés avec Firestore.'
+          : 'Vos coupons sont enregistrés dans le stockage local de ce navigateur et ne sont pas synchronisés.'}
       </p>
 
       {storageError && (
@@ -200,8 +269,8 @@ export function StacksPanel() {
             onChange={(event) => setStake(event.target.value)}
           />
         </label>
-        <button className="stacks-add-button" type="submit" disabled={!storageReady}>
-          + Ajouter le coupon
+        <button className="stacks-add-button" type="submit" disabled={!storageReady || syncing}>
+          {syncing ? 'Synchronisation…' : '+ Ajouter le coupon'}
         </button>
       </form>
 
@@ -243,10 +312,10 @@ export function StacksPanel() {
                   onChange={(event) => {
                     const value = event.target.value
                     if (value === 'pending' || value === 'validated' || value === 'lost') {
-                      changeStatus(entry.id, value)
+                      void changeStatus(entry.id, value)
                     }
                   }}
-                  disabled={!storageReady}
+                  disabled={!storageReady || syncing}
                 >
                   {Object.entries(STATUS_LABELS).map(([value, label]) => (
                     <option key={value} value={value}>{label}</option>
@@ -258,7 +327,7 @@ export function StacksPanel() {
                 type="button"
                 onClick={() => deleteEntry(entry.id)}
                 aria-label={`Supprimer le coupon du ${displayDate(entry.playedOn)}`}
-                disabled={!storageReady}
+                disabled={!storageReady || syncing}
               >
                 Supprimer
               </button>
