@@ -17,11 +17,35 @@ export interface ShareAnalysisMatch {
   expected_away_goals?: number
 }
 
+export type SocialPlatform = 'x' | 'facebook' | 'tiktok' | 'youtube'
+
 const CARD_PAGE_SIZE = 6
 const CARD_WIDTH = 1080
 const CARD_HEADER_HEIGHT = 248
 const CARD_ROW_HEIGHT = 174
 const CARD_FOOTER_HEIGHT = 94
+
+export function buildSocialShareUrl(
+  platform: SocialPlatform,
+  text: string,
+  url: string,
+) {
+  if (platform === 'x') {
+    const shortenedText = text.length > 240 ? `${text.slice(0, 237).trimEnd()}…` : text
+    const params = new URLSearchParams({ text: shortenedText, url })
+    return `https://twitter.com/intent/tweet?${params.toString()}`
+  }
+
+  if (platform === 'facebook') {
+    const quote = text.length > 1800 ? `${text.slice(0, 1797).trimEnd()}…` : text
+    const params = new URLSearchParams({ u: url, quote })
+    return `https://www.facebook.com/sharer/sharer.php?${params.toString()}`
+  }
+
+  return platform === 'tiktok'
+    ? 'https://www.tiktok.com/upload?lang=fr'
+    : 'https://www.youtube.com/upload'
+}
 
 type FinalScoreFields = Pick<ShareAnalysisMatch, 'result_status' | 'home_score' | 'away_score'>
 

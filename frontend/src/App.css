@@ -1075,7 +1075,8 @@
 }
 
 .share-analysis-button,
-.download-analysis-button {
+.download-analysis-button,
+.share-social-toggle {
   min-height: 34px;
   padding: 0 11px;
   border: 1px solid rgba(118, 227, 202, 0.27);
@@ -1094,16 +1095,65 @@
 }
 
 .share-analysis-button:hover:not(:disabled),
-.download-analysis-button:hover:not(:disabled) {
+.download-analysis-button:hover:not(:disabled),
+.share-social-toggle:hover:not(:disabled) {
   border-color: rgba(118, 227, 202, 0.58);
   background: rgba(118, 227, 202, 0.15);
   color: #b6f1e2;
 }
 
 .share-analysis-button:disabled,
-.download-analysis-button:disabled {
+.download-analysis-button:disabled,
+.share-social-toggle:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+.share-social-toggle {
+  border-color: rgba(218, 242, 235, 0.13);
+  background: #0d1415;
+  color: #a1afac;
+}
+
+.social-share-options {
+  flex-basis: 100%;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(118, 227, 202, 0.16);
+  border-radius: 8px;
+  background: rgba(13, 20, 21, 0.88);
+}
+
+.social-share-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.social-share-link {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  padding: 0 11px;
+  border: 1px solid rgba(118, 227, 202, 0.25);
+  border-radius: 6px;
+  background: rgba(118, 227, 202, 0.08);
+  color: #b6f1e2;
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.social-share-link:hover {
+  border-color: rgba(118, 227, 202, 0.58);
+  background: rgba(118, 227, 202, 0.15);
+}
+
+.social-share-note {
+  margin: 8px 0 0;
+  color: #84958f;
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .share-feedback {
@@ -2241,7 +2291,8 @@
   }
 
   .share-analysis-button,
-  .download-analysis-button {
+  .download-analysis-button,
+  .share-social-toggle {
     flex: 1;
     min-width: 0;
   }

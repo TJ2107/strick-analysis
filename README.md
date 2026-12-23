@@ -190,11 +190,13 @@ mobile permet de rechercher une compétition. Pour synchroniser les noms et
 identifiants ESPN, exécuter
 `.\.venv\Scripts\python.exe scripts\update_espn_league_catalog.py`. Les dates et
 horaires affichés correspondent au fuseau horaire local du navigateur.
-Les boutons **Partager** et **Carte PNG** utilisent la période et les filtres
-actifs pour créer une ou plusieurs images récapitulatives avec les probabilités
-des rencontres. Le partage natif inclut les images lorsque le navigateur le
-permet; sinon, le résumé texte est partagé ou copié et les PNG restent
-téléchargeables séparément.
+Les boutons **Partager**, **Réseaux** et **Carte PNG** utilisent la période et
+les filtres actifs pour partager les pronostics; les résultats finaux synchronisés
+disposent aussi d’un partage par rencontre. X et Facebook ouvrent leur fenêtre de
+partage avec le texte et le lien. TikTok et YouTube ouvrent leur page de publication,
+copient la légende et téléchargent la carte PNG. TikTok peut publier une photo depuis
+l’application; YouTube exige une vidéo créée à partir de la carte. Le partage natif
+du navigateur reste disponible et joint les images lorsque le navigateur le permet.
 
 #### Installation et utilisation hors ligne
 

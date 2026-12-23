@@ -9,6 +9,7 @@ import {
   formatFinalScoreShareText,
   hasSynchronizedFinalScore,
 } from './share-analysis'
+import { SocialShareActions } from './SocialShareActions'
 import './App.css'
 
 interface Match {
@@ -474,6 +475,21 @@ function competitionName(leagueId: string) {
   return ESPN_LEAGUE_CATALOG.find((league) => league.id === leagueId)?.name ?? leagueId
 }
 
+function downloadShareFiles(files: File[]) {
+  files.forEach((file, index) => {
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = file.name
+    document.body.append(link)
+    window.setTimeout(() => {
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    }, index * 250)
+  })
+}
+
 function App() {
   const [matches, setMatches] = useState<Match[]>([])
   const [sourceCoverage, setSourceCoverage] = useState<SourceCoverage | null>(null)
@@ -501,6 +517,7 @@ function App() {
   const [trainingStatusError, setTrainingStatusError] = useState('')
   const [trainingNotice, setTrainingNotice] = useState<ModelTrainingStatus | null>(null)
   const [sharingAnalyses, setSharingAnalyses] = useState(false)
+  const [analysisSocialOptionsOpen, setAnalysisSocialOptionsOpen] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
   const [shareError, setShareError] = useState('')
   const [notificationPermission, setNotificationPermission] = useState<
@@ -637,6 +654,34 @@ function App() {
     }
   }
 
+  async function prepareAnalysisForUpload(platform: 'tiktok' | 'youtube') {
+    setSharingAnalyses(true)
+    setShareFeedback('')
+    setShareError('')
+    try {
+      const period = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)
+      const periodLabel = period?.label ?? 'Période sélectionnée'
+      const text = formatAnalysisShareText(getShareMatches(), periodLabel)
+      if (typeof navigator.clipboard?.writeText !== 'function') {
+        throw new Error('Copie indisponible. Téléchargez la carte PNG et copiez le texte manuellement.')
+      }
+      await navigator.clipboard.writeText(text)
+      const files = await createAnalysisCardFiles(getShareMatches(), periodLabel, selectedPeriod)
+      downloadShareFiles(files)
+      setShareFeedback(
+        `Légende copiée et ${files.length > 1 ? 'cartes' : 'carte'} téléchargée(s) pour ${platform}.`,
+      )
+    } catch (uploadError) {
+      setShareError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : `Impossible de préparer le partage sur ${platform}.`,
+      )
+    } finally {
+      setSharingAnalyses(false)
+    }
+  }
+
   async function downloadAnalysisCards() {
     setSharingAnalyses(true)
     setShareFeedback('')
@@ -649,18 +694,7 @@ function App() {
         periodLabel,
         selectedPeriod,
       )
-      files.forEach((file, index) => {
-        const url = URL.createObjectURL(file)
-        const link = document.createElement('a')
-        link.href = url
-        link.download = file.name
-        document.body.append(link)
-        window.setTimeout(() => {
-          link.click()
-          link.remove()
-          window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-        }, index * 250)
-      })
+      downloadShareFiles(files)
       setShareFeedback(
         files.length > 1
           ? `${files.length} cartes PNG préparées pour le téléchargement.`
@@ -1076,8 +1110,7 @@ function App() {
               <div className="eyebrow"><span /> CENTRE D’ANALYSE FOOTBALL</div>
               <h1>Le jeu, éclairé<br /><em>par les données.</em></h1>
               <p>
-                Retrouvez les calendriers ESPN et les probabilités Poisson + ML
-                calculées à partir des statistiques des équipes.
+                Retrouvez les calendriers des Matchs et les probabilités calculées à partir des statistiques des équipes avec des modèles bien entraînés.
               </p>
               <a className="hero-link" href="#matches">
                 Explorer les rencontres <span>↓</span>
@@ -1247,6 +1280,15 @@ function App() {
                   {sharingAnalyses ? 'Préparation…' : '↗ Partager'}
                 </button>
                 <button
+                  className="share-social-toggle"
+                  type="button"
+                  onClick={() => setAnalysisSocialOptionsOpen((open) => !open)}
+                  aria-expanded={analysisSocialOptionsOpen}
+                  disabled={loading || filteredMatches.length === 0}
+                >
+                  Réseaux
+                </button>
+                <button
                   className="download-analysis-button"
                   type="button"
                   onClick={() => void downloadAnalysisCards()}
@@ -1256,6 +1298,17 @@ function App() {
                 </button>
               </div>
             </div>
+            {analysisSocialOptionsOpen && (
+              <SocialShareActions
+                text={formatAnalysisShareText(
+                  getShareMatches(),
+                  PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)?.label
+                    ?? 'Période sélectionnée',
+                )}
+                url={window.location.href}
+                onPrepareUpload={(platform) => void prepareAnalysisForUpload(platform)}
+              />
+            )}
             {(shareFeedback || shareError) && (
               <p
                 className={`share-feedback${shareError ? ' error' : ''}`}
@@ -1756,6 +1809,7 @@ function MatchCard({ match, index, archived = false }: {
   archived?: boolean
 }) {
   const [sharingFinalScore, setSharingFinalScore] = useState(false)
+  const [socialShareOptionsOpen, setSocialShareOptionsOpen] = useState(false)
   const [finalScoreShareMessage, setFinalScoreShareMessage] = useState<{
     error: boolean
     text: string
@@ -1811,6 +1865,36 @@ function MatchCard({ match, index, archived = false }: {
       setFinalScoreShareMessage({
         error: true,
         text: shareError instanceof Error ? shareError.message : 'Impossible de partager ce résultat.',
+      })
+    } finally {
+      setSharingFinalScore(false)
+    }
+  }
+
+  async function prepareFinalScoreForUpload(platform: 'tiktok' | 'youtube') {
+    if (!shareableFinalScore) return
+
+    setSharingFinalScore(true)
+    setFinalScoreShareMessage(null)
+    try {
+      const shareMatch = { ...match, kickoff_label: kickoff(match) }
+      const text = formatFinalScoreShareText(shareMatch)
+      if (typeof navigator.clipboard?.writeText !== 'function') {
+        throw new Error('Copie indisponible. Téléchargez la carte PNG et copiez le texte manuellement.')
+      }
+      await navigator.clipboard.writeText(text)
+      const file = await createFinalScoreCardFile(shareMatch)
+      downloadShareFiles([file])
+      setFinalScoreShareMessage({
+        error: false,
+        text: `Légende copiée et carte téléchargée pour ${platform}.`,
+      })
+    } catch (shareError) {
+      setFinalScoreShareMessage({
+        error: true,
+        text: shareError instanceof Error
+          ? shareError.message
+          : `Impossible de préparer le partage sur ${platform}.`,
       })
     } finally {
       setSharingFinalScore(false)
@@ -1926,6 +2010,22 @@ function MatchCard({ match, index, archived = false }: {
             >
               {sharingFinalScore ? 'Préparation…' : '↗ Partager le résultat'}
             </button>
+            <button
+              className="share-social-toggle"
+              type="button"
+              onClick={() => setSocialShareOptionsOpen((open) => !open)}
+              aria-expanded={socialShareOptionsOpen}
+              disabled={sharingFinalScore}
+            >
+              Réseaux
+            </button>
+            {socialShareOptionsOpen && (
+              <SocialShareActions
+                text={formatFinalScoreShareText({ ...match, kickoff_label: kickoff(match) })}
+                url={window.location.href}
+                onPrepareUpload={(platform) => void prepareFinalScoreForUpload(platform)}
+              />
+            )}
             {finalScoreShareMessage && (
               <span
                 className={`match-share-feedback${finalScoreShareMessage.error ? ' error' : ''}`}

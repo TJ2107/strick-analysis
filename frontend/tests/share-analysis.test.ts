@@ -1,10 +1,40 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  buildSocialShareUrl,
   formatAnalysisShareText,
   formatFinalScoreShareText,
   hasSynchronizedFinalScore,
 } from '../src/share-analysis.ts'
+
+test('builds social share links with short, encoded content', () => {
+  const text = 'Pronostic : Équipe locale – Équipe visiteuse'
+  const sharedUrl = 'https://example.test/#history'
+  const x = new URL(buildSocialShareUrl('x', text, sharedUrl))
+  assert.equal(x.origin, 'https://twitter.com')
+  assert.equal(x.searchParams.get('text'), text)
+  assert.equal(x.searchParams.get('url'), sharedUrl)
+
+  const facebook = new URL(buildSocialShareUrl('facebook', text, sharedUrl))
+  assert.equal(facebook.origin, 'https://www.facebook.com')
+  assert.equal(facebook.searchParams.get('quote'), text)
+  assert.equal(facebook.searchParams.get('u'), sharedUrl)
+
+  const longXText = new URL(buildSocialShareUrl('x', 'a'.repeat(500), sharedUrl))
+  assert.ok((longXText.searchParams.get('text')?.length ?? 0) <= 240)
+  assert.equal(longXText.searchParams.get('text')?.endsWith('…'), true)
+})
+
+test('opens TikTok and YouTube upload flows', () => {
+  assert.equal(
+    buildSocialShareUrl('tiktok', 'caption', 'https://example.test'),
+    'https://www.tiktok.com/upload?lang=fr',
+  )
+  assert.equal(
+    buildSocialShareUrl('youtube', 'caption', 'https://example.test'),
+    'https://www.youtube.com/upload',
+  )
+})
 
 test('formats the selected period and the visible match probabilities for sharing', () => {
   const text = formatAnalysisShareText(
