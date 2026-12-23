@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
+import { createAnalysisWorkbook, type AnalysisExportMatch } from './analysis-export'
 import {
   createAnalysisCardFiles,
   createFinalScoreCardFile,
@@ -10,6 +11,7 @@ import {
   hasSynchronizedFinalScore,
 } from './share-analysis'
 import { SocialShareActions } from './SocialShareActions'
+import { StacksPanel } from './StacksPanel'
 import './App.css'
 
 interface Match {
@@ -520,6 +522,9 @@ function App() {
   const [analysisSocialOptionsOpen, setAnalysisSocialOptionsOpen] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
   const [shareError, setShareError] = useState('')
+  const [exportError, setExportError] = useState('')
+  const [exportingAnalysis, setExportingAnalysis] = useState(false)
+  const [pdfPrintRequest, setPdfPrintRequest] = useState<{ generatedAt: string } | null>(null)
   const [showSplash, setShowSplash] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
@@ -529,6 +534,17 @@ function App() {
     const timeout = window.setTimeout(() => setShowSplash(false), 5_000)
     return () => window.clearTimeout(timeout)
   }, [])
+
+  useEffect(() => {
+    if (!pdfPrintRequest) return
+    const handleAfterPrint = () => setPdfPrintRequest(null)
+    window.addEventListener('afterprint', handleAfterPrint)
+    const timeout = window.setTimeout(() => window.print(), 0)
+    return () => {
+      window.clearTimeout(timeout)
+      window.removeEventListener('afterprint', handleAfterPrint)
+    }
+  }, [pdfPrintRequest])
 
   async function loadApiHealth() {
     try {
@@ -618,6 +634,60 @@ function App() {
       ...match,
       kickoff_label: kickoff(match),
     }))
+  }
+
+  async function exportAnalysisExcel() {
+    if (filteredMatches.length === 0) return
+    setExportError('')
+    setExportingAnalysis(true)
+    try {
+      const logoResponse = await fetch('/icons/logo-lockup.png')
+      if (!logoResponse.ok) throw new Error('Logo indisponible pour l’export Excel.')
+      const logo = new Uint8Array(await logoResponse.arrayBuffer())
+      const exportMatches: AnalysisExportMatch[] = filteredMatches.map((match) => ({
+        kickoff: kickoff(match),
+        league: match.league || 'Compétition',
+        homeTeam: match.home_team,
+        awayTeam: match.away_team,
+        prediction: match.bet || 'Analyse disponible',
+        homeWin: match.prob_home_win,
+        draw: match.prob_draw,
+        awayWin: match.prob_away_win,
+        over25: match.prob_over_2_5,
+        btts: match.prob_btts,
+        confidence: match.confidence,
+        expectedGoals:
+          Number.isFinite(match.expected_home_goals) && Number.isFinite(match.expected_away_goals)
+            ? `${match.expected_home_goals?.toFixed(2)} – ${match.expected_away_goals?.toFixed(2)}`
+            : undefined,
+      }))
+      const periodLabel = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)?.label
+        ?? 'Période sélectionnée'
+      const workbook = createAnalysisWorkbook(exportMatches, periodLabel, new Date(), logo)
+      const buffer = new ArrayBuffer(workbook.byteLength)
+      new Uint8Array(buffer).set(workbook)
+      const file = new File([buffer], `strick-analysis-${selectedPeriod}-${todayKey}.xlsx`, {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      downloadShareFiles([file])
+    } catch (exportFailure) {
+      setExportError(
+        exportFailure instanceof Error
+          ? exportFailure.message
+          : 'Impossible de créer le fichier Excel.',
+      )
+    } finally {
+      setExportingAnalysis(false)
+    }
+  }
+
+  function printAnalysisPdf() {
+    setPdfPrintRequest({
+      generatedAt: new Intl.DateTimeFormat('fr-FR', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date()),
+    })
   }
 
   async function shareAnalysisCards() {
@@ -984,6 +1054,10 @@ function App() {
             <span className="nav-icon">↺</span>
             <span>Historique</span>
           </a>
+          <a className="nav-item" href="#stacks">
+            <span className="nav-icon">▤</span>
+            <span>Stacks</span>
+          </a>
         </nav>
 
         <div className="sidebar-spacer" />
@@ -1310,6 +1384,22 @@ function App() {
                 >
                   ↓ Carte PNG
                 </button>
+                <button
+                  className="download-analysis-button"
+                  type="button"
+                  onClick={() => void exportAnalysisExcel()}
+                  disabled={exportingAnalysis || loading || filteredMatches.length === 0}
+                >
+                  {exportingAnalysis ? 'Préparation Excel…' : '↓ Excel'}
+                </button>
+                <button
+                  className="download-analysis-button"
+                  type="button"
+                  onClick={printAnalysisPdf}
+                  disabled={loading || filteredMatches.length === 0}
+                >
+                  ↓ PDF paysage
+                </button>
               </div>
             </div>
             {analysisSocialOptionsOpen && (
@@ -1330,6 +1420,9 @@ function App() {
               >
                 {shareError || shareFeedback}
               </p>
+            )}
+            {exportError && (
+              <p className="share-feedback error" role="alert">{exportError}</p>
             )}
 
             <div className="filters">
@@ -1415,6 +1508,70 @@ function App() {
               </div>
             )}
           </section>
+
+          <section className="analysis-print-report" aria-label="Export PDF des analyses">
+            <header className="analysis-print-header">
+              <img src="/icons/logo-lockup.png" alt="Strick Analysis" />
+              <div>
+                <p>ANALYSES DE MATCHS</p>
+                <h1>Calendrier &amp; prévisions</h1>
+                <span>
+                  {PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)?.label
+                    ?? 'Période sélectionnée'}
+                  {' · '}{filteredMatches.length} rencontre(s)
+                </span>
+              </div>
+              <small>
+                Exporté le {pdfPrintRequest?.generatedAt ?? ''}
+              </small>
+            </header>
+            <table className="analysis-print-table">
+              <thead>
+                <tr>
+                  <th>Date / heure</th>
+                  <th>Compétition</th>
+                  <th>Rencontre</th>
+                  <th>Pronostic</th>
+                  <th>1 / N / 2</th>
+                  <th>+2,5 / 2 marquent</th>
+                  <th>Buts attendus</th>
+                  <th>Confiance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredMatches.map((match) => (
+                  <tr
+                    key={match.match_id ?? `${match.match_date}-${match.home_team}-${match.away_team}`}
+                  >
+                    <td>{kickoff(match)}</td>
+                    <td>{match.league || 'Compétition'}</td>
+                    <td><strong>{match.home_team}</strong><br />– {match.away_team}</td>
+                    <td>{match.bet || 'Analyse disponible'}</td>
+                    <td>
+                      {percentage(match.prob_home_win)} / {percentage(match.prob_draw)} /{' '}
+                      {percentage(match.prob_away_win)}
+                    </td>
+                    <td>
+                      {percentage(match.prob_over_2_5)} / {percentage(match.prob_btts)}
+                    </td>
+                    <td>
+                      {Number.isFinite(match.expected_home_goals) &&
+                      Number.isFinite(match.expected_away_goals)
+                        ? `${match.expected_home_goals?.toFixed(2)} – ${match.expected_away_goals?.toFixed(2)}`
+                        : '—'}
+                    </td>
+                    <td>{Number.isFinite(match.confidence) ? `${match.confidence?.toFixed(1)}/10` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <footer className="analysis-print-footer">
+              <span>Probabilités indicatives, sans garantie de résultat.</span>
+              <span>© Empreintes Technologies 2026</span>
+            </footer>
+          </section>
+
+          <StacksPanel />
 
           <section className="matches-section history-section" id="history">
             <div className="section-heading">
