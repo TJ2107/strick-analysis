@@ -126,12 +126,14 @@ class ESPNSoccerScraper:
                         except (TypeError, ValueError):
                             season = None
                         all_matches.append({
+                            'match_id': str(event.get('id') or ''),
                             'home_team': home_team,
                             'away_team': away_team,
                             'home_team_id': str(home_data.get('team', {}).get('id') or ''),
                             'away_team_id': str(away_data.get('team', {}).get('id') or ''),
                             'match_date': match_date,
                             'match_time': match_time,
+                            'kickoff_utc': event_date,
                             'league': league_name,
                             'league_id': league_id,
                             'season': season,

@@ -162,6 +162,34 @@ du match, de la compétition et de la date, sans modifier les probabilités ou l
 pronostic initial. Chaque appel vérifie au plus 40 calendriers compétition/date;
 les matchs encore en attente sont réessayés après six heures.
 
+Chaque carte de match propose aussi un chargement à la demande des statistiques
+ESPN des joueurs. Pour les rencontres à venir, `GET /api/matches/{match_id}/stats`
+retourne les statistiques de saison des joueurs du roster des deux équipes; pour
+les rencontres commencées, il retourne les statistiques individuelles et
+collectives du résumé ESPN du match. Ces réponses sont mises en cache six heures.
+L'affichage reprend le glossaire ESPN : âge, taille, poids, nationalité,
+apparitions, entrées comme remplaçant, buts, passes décisives, tirs, tirs cadrés,
+fautes commises/subies, cartons, arrêts et buts encaissés.
+Ces données ne changent pas les pronostics de production. Le workflow quotidien
+archive, pour les rencontres des 48 prochaines heures, les rosters ESPN et les
+statistiques cumulées à l'heure de collecte, avec l'heure du coup d'envoi et la
+prévision du modèle actuel. Il associe ensuite les scores finaux aux snapshots.
+Les variables candidates sont des cumuls joueurs ramenés au nombre de matchs
+déjà joués par l'équipe; les données démographiques ne sont pas utilisées.
+`frontend/public/player-model-validation.json` publie le nombre de snapshots
+disponibles et, après au moins 300 matchs d'entraînement et 100 matchs ultérieurs
+de holdout, compare les erreurs de buts et les scores de Brier (1N2, Over 2,5 et
+BTTS). Le découpage est chronologique, et toute observation capturée après le
+coup d'envoi est exclue. Tant que le seuil n'est pas atteint, le statut reste
+« collecting »; même après évaluation, le candidat ne remplace pas
+automatiquement le modèle actif.
+
+L'archive de snapshots est conservée dans le cache GitHub Actions, réutilisé par
+le workflow quotidien, et non dans le dépôt. Ce mécanisme permet de commencer la
+collecte sans données historiques reconstituées, mais le cache GitHub peut
+expirer : il ne constitue pas une sauvegarde permanente. Les statistiques
+dépendent également de leur disponibilité ESPN par compétition et joueur.
+
 L'archive affiche les scores et évalue séparément chaque version du modèle avec le
 Brier 1N2 (somme des trois issues), la perte logarithmique 1N2, le Brier Over 2,5,
 le Brier BTTS et une courbe de calibration Over 2,5. Les matchs sans score final ou

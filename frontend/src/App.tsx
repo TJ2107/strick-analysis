@@ -152,6 +152,71 @@ interface MatchResponse {
   source_coverage?: SourceCoverage | null
 }
 
+type PlayerStatValues = Record<
+  'appearances' | 'substitute_appearances' | 'goals' | 'assists' | 'shots' |
+  'shots_on_target' | 'fouls_committed' | 'fouls_suffered' | 'saves' |
+  'goals_conceded' | 'yellow_cards' | 'red_cards',
+  number | null
+>
+
+interface MatchPlayer {
+  player_id: string
+  name: string
+  position: string
+  jersey: string
+  age: number | null
+  height: string
+  weight: string
+  nationality: string
+  stats: PlayerStatValues
+}
+
+interface MatchPlayerTeam {
+  team_id: string
+  name: string
+  stats: Record<
+    'possession' | 'shots' | 'shots_on_target' | 'corners' | 'fouls' |
+    'accurate_passes' | 'total_passes' | 'yellow_cards' | 'red_cards',
+    number | null
+  > | null
+  players: MatchPlayer[]
+}
+
+interface MatchPlayerStatsResponse {
+  mode: 'match' | 'season'
+  source: 'ESPN'
+  fetched_at: string
+  home_team: MatchPlayerTeam
+  away_team: MatchPlayerTeam
+}
+
+const PLAYER_STAT_KEYS = [
+  'appearances',
+  'substitute_appearances',
+  'goals',
+  'assists',
+  'shots',
+  'shots_on_target',
+  'fouls_committed',
+  'fouls_suffered',
+  'saves',
+  'goals_conceded',
+  'yellow_cards',
+  'red_cards',
+] as const
+
+const TEAM_STAT_KEYS = [
+  'possession',
+  'shots',
+  'shots_on_target',
+  'corners',
+  'fouls',
+  'accurate_passes',
+  'total_passes',
+  'yellow_cards',
+  'red_cards',
+] as const
+
 interface ApiHealthResponse {
   status: 'ok'
   last_updated?: string | null
@@ -395,6 +460,110 @@ async function fetchMatchHistory(): Promise<MatchHistoryResponse> {
     throw new Error('detail' in payload ? payload.detail : 'Impossible de charger l’historique.')
   }
   return payload as MatchHistoryResponse
+}
+
+function isNumericStatsRecord(
+  value: unknown,
+  keys: readonly string[],
+): value is Record<string, number | null> {
+  if (!value || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  return keys.every((key) =>
+    key in record &&
+    (record[key] === null ||
+      (typeof record[key] === 'number' && Number.isFinite(record[key]))),
+  )
+}
+
+function isMatchPlayer(value: unknown): value is MatchPlayer {
+  return Boolean(
+    value
+      && typeof value === 'object'
+      && 'player_id' in value
+      && typeof value.player_id === 'string'
+      && 'name' in value
+      && typeof value.name === 'string'
+      && 'position' in value
+      && typeof value.position === 'string'
+      && 'jersey' in value
+      && typeof value.jersey === 'string'
+      && 'age' in value
+      && (value.age === null || typeof value.age === 'number')
+      && 'height' in value
+      && typeof value.height === 'string'
+      && 'weight' in value
+      && typeof value.weight === 'string'
+      && 'nationality' in value
+      && typeof value.nationality === 'string'
+      && 'stats' in value
+      && isNumericStatsRecord(value.stats, PLAYER_STAT_KEYS),
+  )
+}
+
+function isMatchPlayerStatsTeam(value: unknown): value is MatchPlayerTeam {
+  return Boolean(
+    value
+      && typeof value === 'object'
+      && 'team_id' in value
+      && typeof value.team_id === 'string'
+      && 'name' in value
+      && typeof value.name === 'string'
+      && 'players' in value
+      && Array.isArray(value.players)
+      && value.players.every(isMatchPlayer)
+      && 'stats' in value
+      && (value.stats === null || isNumericStatsRecord(value.stats, TEAM_STAT_KEYS)),
+  )
+}
+
+function isMatchPlayerStatsResponse(value: unknown): value is MatchPlayerStatsResponse {
+  return Boolean(
+    value
+      && typeof value === 'object'
+      && 'mode' in value
+      && (value.mode === 'match' || value.mode === 'season')
+      && 'source' in value
+      && value.source === 'ESPN'
+      && 'fetched_at' in value
+      && typeof value.fetched_at === 'string'
+      && 'home_team' in value
+      && isMatchPlayerStatsTeam(value.home_team)
+      && 'away_team' in value
+      && isMatchPlayerStatsTeam(value.away_team),
+  )
+}
+
+async function fetchMatchPlayerStats(matchId: string): Promise<MatchPlayerStatsResponse> {
+  let response: Response
+  try {
+    response = await fetch(
+      `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/stats`,
+      { cache: 'no-store' },
+    )
+  } catch (requestError) {
+    if (requestError instanceof TypeError) throw apiConnectionError()
+    throw requestError
+  }
+
+  let payload: unknown
+  try {
+    payload = await response.json()
+  } catch {
+    if (!response.ok) throw apiConnectionError()
+    throw new Error('Le serveur a renvoyé des statistiques invalides.')
+  }
+  if (!response.ok) {
+    throw new Error(
+      payload && typeof payload === 'object' && 'detail' in payload &&
+        typeof payload.detail === 'string'
+        ? payload.detail
+        : 'Impossible de récupérer les statistiques des joueurs.',
+    )
+  }
+  if (!isMatchPlayerStatsResponse(payload)) {
+    throw new Error('Le format des statistiques des joueurs est invalide.')
+  }
+  return payload
 }
 
 function percentage(value: number | undefined) {
@@ -1992,6 +2161,10 @@ function MatchCard({ match, index, archived = false }: {
     error: boolean
     text: string
   } | null>(null)
+  const [playerStatsOpen, setPlayerStatsOpen] = useState(false)
+  const [playerStats, setPlayerStats] = useState<MatchPlayerStatsResponse | null>(null)
+  const [playerStatsLoading, setPlayerStatsLoading] = useState(false)
+  const [playerStatsError, setPlayerStatsError] = useState('')
   const confidence = Math.min(10, Math.max(0, Number(match.confidence) || 0))
   const confidenceTone = confidence >= 7 ? 'high' : confidence >= 5 ? 'medium' : 'low'
   const shareableFinalScore = archived && hasSynchronizedFinalScore(match)
@@ -2076,6 +2249,31 @@ function MatchCard({ match, index, archived = false }: {
       })
     } finally {
       setSharingFinalScore(false)
+    }
+  }
+
+  async function loadPlayerStats() {
+    if (!match.match_id || playerStatsLoading) return
+    setPlayerStatsLoading(true)
+    setPlayerStatsError('')
+    try {
+      setPlayerStats(await fetchMatchPlayerStats(match.match_id))
+    } catch (statsError) {
+      setPlayerStatsError(
+        statsError instanceof Error
+          ? statsError.message
+          : 'Impossible de récupérer les statistiques des joueurs.',
+      )
+    } finally {
+      setPlayerStatsLoading(false)
+    }
+  }
+
+  function togglePlayerStats() {
+    const shouldOpen = !playerStatsOpen
+    setPlayerStatsOpen(shouldOpen)
+    if (shouldOpen && !playerStats && !playerStatsLoading) {
+      void loadPlayerStats()
     }
   }
 
@@ -2173,6 +2371,136 @@ function MatchCard({ match, index, archived = false }: {
             </span>
           </div>
         </details>
+        {match.match_id && /^\d+$/.test(match.match_id) && (
+          <section className="player-stats">
+            <button
+              className="player-stats-toggle"
+              type="button"
+              aria-expanded={playerStatsOpen}
+              onClick={togglePlayerStats}
+            >
+              {playerStatsOpen
+                ? 'Masquer les statistiques'
+                : archived
+                  ? 'Stats individuelles du match'
+                  : 'Stats de saison des joueurs'}
+            </button>
+            {playerStatsOpen && (
+              <div className="player-stats-panel" aria-live="polite">
+                {playerStatsLoading && <span>Chargement des statistiques ESPN…</span>}
+                {playerStatsError && (
+                  <div className="player-stats-error" role="alert">
+                    <span>{playerStatsError}</span>
+                    <button type="button" onClick={() => void loadPlayerStats()}>
+                      Réessayer
+                    </button>
+                  </div>
+                )}
+                {playerStats && (
+                  <>
+                    <span className="player-stats-note">
+                      {playerStats.mode === 'season'
+                        ? 'Cumuls de la saison en cours · '
+                        : 'Statistiques individuelles et collectives de la rencontre · '}
+                      Données ESPN consultées le{' '}
+                      {new Date(playerStats.fetched_at).toLocaleString('fr-FR')}
+                    </span>
+                    <div className="player-stats-teams">
+                      {[playerStats.home_team, playerStats.away_team].map((team, teamIndex) => (
+                        <section className="player-stats-team" key={`${team.team_id}-${teamIndex}`}>
+                          <h4>{team.name || (teamIndex === 0 ? match.home_team : match.away_team)}</h4>
+                          {playerStats.mode === 'match' && team.stats && (
+                            <div className="team-match-stat-list">
+                              {([
+                                ['possession', 'Possession', '%'],
+                                ['shots', 'Tirs', ''],
+                                ['shots_on_target', 'Cadrés', ''],
+                                ['corners', 'Corners', ''],
+                                ['fouls', 'Fautes', ''],
+                                ['accurate_passes', 'Passes réussies', ''],
+                                ['total_passes', 'Passes', ''],
+                                ['yellow_cards', 'Jaunes', ''],
+                                ['red_cards', 'Rouges', ''],
+                              ] as const).map(([key, label, suffix]) => {
+                                const stat = team.stats?.[key]
+                                return stat === null || stat === undefined
+                                  ? null
+                                  : <span key={key}>{label} <strong>{stat}{suffix}</strong></span>
+                              })}
+                            </div>
+                          )}
+                          {team.players.length > 0 ? (
+                            <div className="player-stats-table-scroll">
+                              <table className="player-stats-table">
+                                <thead>
+                                  <tr>
+                                    <th scope="col">Joueur</th>
+                                    <th scope="col">App.</th>
+                                    <th scope="col">Rempl.</th>
+                                    <th scope="col">Buts</th>
+                                    <th scope="col">Passes D.</th>
+                                    <th scope="col">Tirs</th>
+                                    <th scope="col">Cadrés</th>
+                                    <th scope="col">FC</th>
+                                    <th scope="col">FA</th>
+                                    <th scope="col">Jaunes</th>
+                                    <th scope="col">Rouges</th>
+                                    <th scope="col">Arrêts</th>
+                                    <th scope="col">Buts encaissés</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {team.players.map((player) => (
+                                    <tr key={player.player_id || `${player.name}-${player.jersey}`}>
+                                      <th scope="row">
+                                        {player.name}
+                                        {(player.position || player.jersey || player.age !== null ||
+                                          player.height || player.weight || player.nationality) && (
+                                          <small>
+                                            {[
+                                              player.position,
+                                              player.jersey && `#${player.jersey}`,
+                                              player.age !== null && `${player.age} ans`,
+                                              player.height,
+                                              player.weight,
+                                              player.nationality,
+                                            ]
+                                              .filter(Boolean)
+                                              .join(' · ')}
+                                          </small>
+                                        )}
+                                      </th>
+                                      <td>{player.stats.appearances ?? '—'}</td>
+                                      <td>{player.stats.substitute_appearances ?? '—'}</td>
+                                      <td>{player.stats.goals ?? '—'}</td>
+                                      <td>{player.stats.assists ?? '—'}</td>
+                                      <td>{player.stats.shots ?? '—'}</td>
+                                      <td>{player.stats.shots_on_target ?? '—'}</td>
+                                      <td>{player.stats.fouls_committed ?? '—'}</td>
+                                      <td>{player.stats.fouls_suffered ?? '—'}</td>
+                                      <td>{player.stats.yellow_cards ?? '—'}</td>
+                                      <td>{player.stats.red_cards ?? '—'}</td>
+                                      <td>{player.stats.saves ?? '—'}</td>
+                                      <td>{player.stats.goals_conceded ?? '—'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <span className="player-stats-empty">
+                              Aucune statistique individuelle disponible pour cette équipe.
+                            </span>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </section>
+        )}
         <div className="recommendation">
           <span className="recommendation-mark">↗</span>
           <span>{match.bet || 'Analyse disponible'}</span>

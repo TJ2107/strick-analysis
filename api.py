@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config.settings import ANALYSIS_CONFIG
 from modules.espn_model import analyze_espn_fixture, load_trained_model
 from modules.played_matches_filter import PlayedMatchesFilter
+from modules.player_stats import parse_completed_match_stats, parse_season_roster
 from modules.real_data_provider import RealDataProvider
 
 
@@ -40,6 +41,8 @@ app.add_middleware(
 )
 
 _refresh_lock = threading.Lock()
+_player_stats_lock = threading.Lock()
+_player_stats_cache: dict[str, tuple[datetime, dict[str, Any]]] = {}
 _results_path = Path(ANALYSIS_CONFIG["csv_filename"])
 _MATCH_HISTORY_LIMIT = 500
 _NON_ARCHIVABLE_STATUSES = {"CANCELLED", "CANCELED", "POSTPONED"}
@@ -783,6 +786,111 @@ def get_match_history() -> dict[str, Any]:
         "metrics": _calculate_prediction_metrics(matches),
         "result_sync": result_sync,
     }
+
+
+@app.get("/api/matches/{match_id}/stats")
+def get_match_player_stats(match_id: str) -> dict[str, Any]:
+    if not re.fullmatch(r"\d{1,20}", match_id):
+        raise HTTPException(status_code=400, detail="Identifiant ESPN invalide.")
+
+    matches = _read_match_file(_results_path) + _read_match_file(_history_path())
+    match = next(
+        (
+            item for item in matches
+            if str(item.get("match_id") or "").strip() == match_id
+        ),
+        None,
+    )
+    if match is None:
+        raise HTTPException(status_code=404, detail="Match absent des données enregistrées.")
+
+    now = datetime.now(timezone.utc)
+    league_id = str(match.get("league_id") or "")
+    if not re.fullmatch(r"[a-z0-9]+(?:\.[a-z0-9]+)*", league_id):
+        raise HTTPException(status_code=422, detail="Compétition ESPN invalide pour cette rencontre.")
+    try:
+        kickoff = datetime.fromisoformat(
+            str(match.get("kickoff_utc") or "").replace("Z", "+00:00")
+        )
+        if kickoff.tzinfo is None:
+            kickoff = kickoff.replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Date de rencontre ESPN invalide.") from exc
+
+    mode = "season" if kickoff > now else "match"
+    with _player_stats_lock:
+        cached = _player_stats_cache.get(match_id)
+        if cached and cached[0] > now and cached[1].get("mode") == mode:
+            return cached[1]
+
+    base_url = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+    try:
+        if mode == "season":
+            home_team_id = str(match.get("home_team_id") or "")
+            away_team_id = str(match.get("away_team_id") or "")
+            if not re.fullmatch(r"\d+", home_team_id) or not re.fullmatch(r"\d+", away_team_id):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Identifiants des équipes ESPN indisponibles.",
+                )
+
+            def fetch_roster(team_id: str) -> dict[str, Any]:
+                response = requests.get(
+                    f"{base_url}/{league_id}/teams/{team_id}/roster",
+                    timeout=10,
+                )
+                response.raise_for_status()
+                return response.json()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                home_roster, away_roster = executor.map(
+                    fetch_roster,
+                    (home_team_id, away_team_id),
+                )
+            stats = {
+                "mode": "season",
+                "home_team": parse_season_roster(
+                    home_roster,
+                    home_team_id,
+                    str(match.get("home_team") or ""),
+                ),
+                "away_team": parse_season_roster(
+                    away_roster,
+                    away_team_id,
+                    str(match.get("away_team") or ""),
+                ),
+            }
+        else:
+            response = requests.get(
+                f"{base_url}/{league_id}/summary",
+                params={"event": match_id},
+                timeout=10,
+            )
+            response.raise_for_status()
+            stats = {
+                "mode": "match",
+                **parse_completed_match_stats(response.json()),
+            }
+    except HTTPException:
+        raise
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        logging.exception("Could not load ESPN player statistics for %s", match_id)
+        raise HTTPException(
+            status_code=502,
+            detail="Impossible de récupérer les statistiques ESPN des joueurs.",
+        ) from exc
+
+    result = {
+        **stats,
+        "source": "ESPN",
+        "fetched_at": now.isoformat(timespec="seconds"),
+    }
+    with _player_stats_lock:
+        _player_stats_cache[match_id] = (
+            now + timedelta(hours=6),
+            result,
+        )
+    return result
 
 
 @app.post("/api/matches/refresh")

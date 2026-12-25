@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "build:frontend": "npm --prefix frontend ci && npm --prefix frontend run build",
-    "test:worker": "node --test worker/football.test.js",
+    "test:worker": "node --test worker/football.test.js worker/player-stats.test.js",
     "test:frontend": "node --experimental-strip-types --test frontend/tests/match-filters.test.ts frontend/tests/share-analysis.test.ts frontend/tests/league-options.test.ts frontend/tests/stacks.test.ts frontend/tests/analysis-export.test.ts",
     "deploy:cloudflare": "npm run build:frontend && wrangler deploy",
     "deploy": "npm run deploy:cloudflare"

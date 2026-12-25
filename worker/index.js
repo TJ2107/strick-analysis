@@ -18,6 +18,10 @@ import {
 import { createEspnFetch } from "./espn-fetch.js";
 import { buildScheduleCoverage } from "./schedule-coverage.js";
 import { SCOREBOARDS_PER_COMPETITION } from "./schedule-service.js";
+import {
+  parseCompletedMatchStats,
+  parseSeasonRoster,
+} from "./player-stats.js";
 
 const CACHE_KEY = "matches-response";
 const HISTORY_KEY = "match-history";
@@ -76,6 +80,39 @@ export class StrickApiCache extends DurableObject {
     if (request.method === "GET" && pathname === "/history") {
       const matches = await this.archiveExpiredMatches();
       return Response.json({ matches: [...matches].reverse(), count: matches.length });
+    }
+
+    if (request.method === "GET" && pathname === "/match-stats") {
+      const matchId = new URL(request.url).searchParams.get("match_id") ?? "";
+      if (!/^\d+$/.test(matchId)) {
+        return Response.json({ detail: "Identifiant ESPN invalide." }, { status: 400 });
+      }
+      const history = await this.archiveExpiredMatches();
+      const cachedResponse = await this.ctx.storage.get(CACHE_KEY);
+      const matches = [
+        ...(Array.isArray(cachedResponse?.matches) ? cachedResponse.matches : []),
+        ...history,
+      ];
+      const match = matches.find((item) => String(item.match_id ?? "") === matchId);
+      const cached = await this.ctx.storage.get(`player-stats:${matchId}`);
+      return Response.json({ match: match ?? null, cached: cached ?? null });
+    }
+
+    if (request.method === "POST" && pathname === "/match-stats") {
+      const payload = await request.json();
+      if (
+        !/^\d+$/.test(String(payload?.match_id ?? "")) ||
+        !payload?.value ||
+        typeof payload.value !== "object" ||
+        !Number.isFinite(payload.expires_at)
+      ) {
+        return Response.json({ detail: "Cache de statistiques invalide." }, { status: 400 });
+      }
+      await this.ctx.storage.put(
+        `player-stats:${payload.match_id}`,
+        { value: payload.value, expires_at: payload.expires_at },
+      );
+      return new Response(null, { status: 204 });
     }
 
     if (request.method === "POST" && pathname === "/history/results") {
@@ -144,6 +181,105 @@ async function cacheRequest(env, pathname, body) {
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   }));
+}
+
+async function readEspnJson(fetchEspn, url) {
+  const response = await fetchEspn(url, { signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) {
+    throw new Error(`ESPN returned HTTP ${response.status}.`);
+  }
+  return response.json();
+}
+
+async function fetchPlayerStats(env, matchId) {
+  const cacheUrl = new URL("https://cache.internal/match-stats");
+  cacheUrl.searchParams.set("match_id", matchId);
+  const cacheResponse = await cacheRequest(
+    env,
+    `${cacheUrl.pathname}${cacheUrl.search}`,
+  );
+  const { match, cached } = await cacheResponse.json();
+  if (!match) {
+    return Response.json(
+      { detail: "Match absent du cache ESPN." },
+      { status: 404 },
+    );
+  }
+
+  const leagueId = String(match.league_id ?? "");
+  if (!isEspnLeagueId(leagueId)) {
+    return Response.json(
+      { detail: "Compétition ESPN invalide pour cette rencontre." },
+      { status: 422 },
+    );
+  }
+  const kickoff = Date.parse(match.kickoff_utc ?? "");
+  if (!Number.isFinite(kickoff)) {
+    return Response.json(
+      { detail: "Date de rencontre ESPN invalide." },
+      { status: 422 },
+    );
+  }
+  const mode = kickoff > Date.now() ? "season" : "match";
+  if (
+    cached &&
+    cached.expires_at > Date.now() &&
+    cached.value?.mode === mode
+  ) {
+    return Response.json(cached.value, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  const fetchEspn = createEspnFetch(env.ESPN_EGRESS);
+  let stats;
+  if (mode === "season") {
+    const homeTeamId = String(match.home_team_id ?? "");
+    const awayTeamId = String(match.away_team_id ?? "");
+    if (!/^\d+$/.test(homeTeamId) || !/^\d+$/.test(awayTeamId)) {
+      return Response.json(
+        { detail: "Identifiants des équipes ESPN indisponibles." },
+        { status: 422 },
+      );
+    }
+    const teamRoster = (teamId) => {
+      const url = new URL(
+        `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueId}/teams/${teamId}/roster`,
+      );
+      return readEspnJson(fetchEspn, url);
+    };
+    const [homeRoster, awayRoster] = await Promise.all([
+      teamRoster(homeTeamId),
+      teamRoster(awayTeamId),
+    ]);
+    stats = {
+      mode: "season",
+      home_team: parseSeasonRoster(homeRoster, homeTeamId, match.home_team),
+      away_team: parseSeasonRoster(awayRoster, awayTeamId, match.away_team),
+    };
+  } else {
+    const url = new URL(
+      `https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueId}/summary`,
+    );
+    url.searchParams.set("event", matchId);
+    stats = {
+      mode: "match",
+      ...parseCompletedMatchStats(await readEspnJson(fetchEspn, url)),
+    };
+  }
+
+  const result = {
+    ...stats,
+    source: "ESPN",
+    fetched_at: new Date().toISOString(),
+  };
+  const saveResponse = await cacheRequest(env, "/match-stats", {
+    match_id: matchId,
+    value: result,
+    expires_at: Date.now() + 6 * 60 * 60 * 1000,
+  });
+  if (!saveResponse.ok) {
+    throw new Error("Impossible d’enregistrer les statistiques ESPN du match.");
+  }
+  return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 
 async function refreshMatches(env) {
@@ -436,6 +572,19 @@ export default {
         metrics: calculatePredictionMetrics(synchronized.matches),
         result_sync: synchronized.sync,
       });
+    }
+
+    const playerStatsMatch = pathname.match(/^\/api\/matches\/(\d+)\/stats$/);
+    if (playerStatsMatch && request.method === "GET") {
+      try {
+        return await fetchPlayerStats(env, playerStatsMatch[1]);
+      } catch (error) {
+        console.error("Could not load ESPN player statistics:", error);
+        return Response.json(
+          { detail: "Impossible de récupérer les statistiques ESPN des joueurs." },
+          { status: 502 },
+        );
+      }
     }
 
     if (pathname === "/api/matches/refresh" && request.method === "POST") {
