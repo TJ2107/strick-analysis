@@ -1,5 +1,45 @@
 {
-  "timestamp": "2026-12-25T11:39:59.363367",
+  "timestamp": "2026-12-25T15:13:39.702411",
   "url": "https://www.espn.com/soccer/schedule/_/league/rus.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Fakel",
+      "away_team": "oronezh",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Russian Premier League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_fakel",
+      "away_url": "#espn_team_oronezh",
+      "source": "espn_russian_premier_league"
+    },
+    {
+      "home_team": "Spartak Moscow",
+      "away_team": "Dinamo Moscow",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Russian Premier League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_spartak_moscow",
+      "away_url": "#espn_team_dinamo_moscow",
+      "source": "espn_russian_premier_league"
+    },
+    {
+      "home_team": "Krasnodar",
+      "away_team": "Rubin Kazan",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Russian Premier League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_krasnodar",
+      "away_url": "#espn_team_rubin_kazan",
+      "source": "espn_russian_premier_league"
+    }
+  ]
 }

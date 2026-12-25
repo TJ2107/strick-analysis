@@ -1,5 +1,19 @@
 {
-  "timestamp": "2026-12-25T11:39:40.541726",
+  "timestamp": "2026-12-25T15:13:32.394172",
   "url": "https://www.espn.com/soccer/schedule/_/league/esp.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Athletic Club",
+      "away_team": "Real Betis",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "La Liga",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_athletic_club",
+      "away_url": "#espn_team_real_betis",
+      "source": "espn_la_liga"
+    }
+  ]
 }

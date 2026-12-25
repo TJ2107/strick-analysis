@@ -1,5 +1,71 @@
 {
-  "timestamp": "2026-12-25T11:39:50.502208",
+  "timestamp": "2026-12-25T15:13:35.339259",
   "url": "https://www.espn.com/soccer/schedule/_/league/bel.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Club Brugge",
+      "away_team": "Royal Charleroi SC",
+      "match_date": "2026-12-25",
+      "match_time": "07:30",
+      "league": "Jupiler Pro League",
+      "season": "2025-2026",
+      "venue": "Jan Breydel Stadium, Brugge, Belgium",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_club_brugge",
+      "away_url": "#espn_team_royal_charleroi_sc",
+      "source": "espn_jupiler_pro_league"
+    },
+    {
+      "home_team": "Standard Liege",
+      "away_team": "Union St.-Gilloise",
+      "match_date": "2026-12-25",
+      "match_time": "02:45",
+      "league": "Jupiler Pro League",
+      "season": "2025-2026",
+      "venue": "Stade Maurice Dufrasne, Liege, Belgium",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_standard_liege",
+      "away_url": "#espn_team_union_st.-gilloise",
+      "source": "espn_jupiler_pro_league"
+    },
+    {
+      "home_team": "Anderlecht",
+      "away_team": "Sint-Truidense",
+      "match_date": "2026-12-25",
+      "match_time": "07:30",
+      "league": "Jupiler Pro League",
+      "season": "2025-2026",
+      "venue": "Lotto Park, Brussels, Belgium",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_anderlecht",
+      "away_url": "#espn_team_sint-truidense",
+      "source": "espn_jupiler_pro_league"
+    },
+    {
+      "home_team": "Racing Genk",
+      "away_team": "Lommel SK",
+      "match_date": "2026-12-25",
+      "match_time": "10:00",
+      "league": "Jupiler Pro League",
+      "season": "2025-2026",
+      "venue": "Cegeka Arena, Genk, Belgium",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_racing_genk",
+      "away_url": "#espn_team_lommel_sk",
+      "source": "espn_jupiler_pro_league"
+    },
+    {
+      "home_team": "KAA Gent",
+      "away_team": "Antwerp",
+      "match_date": "2026-12-25",
+      "match_time": "12:30",
+      "league": "Jupiler Pro League",
+      "season": "2025-2026",
+      "venue": "Ghelamco Arena, Ghent, Belgium",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_kaa_gent",
+      "away_url": "#espn_team_antwerp",
+      "source": "espn_jupiler_pro_league"
+    }
+  ]
 }
