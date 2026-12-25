@@ -1,5 +1,84 @@
 {
-  "timestamp": "2026-12-25T11:06:33.213963",
+  "timestamp": "2026-12-25T11:39:41.948125",
   "url": "https://www.espn.com/soccer/schedule/_/league/uefa.champions",
-  "data": []
+  "data": [
+    {
+      "home_team": "Real Betis",
+      "away_team": "Como",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Champions League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_real_betis",
+      "away_url": "#espn_team_como",
+      "source": "espn_champions_league"
+    },
+    {
+      "home_team": "Arsenal",
+      "away_team": "Real Madrid",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Champions League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_arsenal",
+      "away_url": "#espn_team_real_madrid",
+      "source": "espn_champions_league"
+    },
+    {
+      "home_team": "Borussia Dortmund",
+      "away_team": "Internazionale",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Champions League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_borussia_dortmund",
+      "away_url": "#espn_team_internazionale",
+      "source": "espn_champions_league"
+    },
+    {
+      "home_team": "LASK Linz",
+      "away_team": "Fenerbahce",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Champions League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_lask_linz",
+      "away_url": "#espn_team_fenerbahce",
+      "source": "espn_champions_league"
+    },
+    {
+      "home_team": "Lens",
+      "away_team": "Bodo/Glimt",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Champions League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_lens",
+      "away_url": "#espn_team_bodo/glimt",
+      "source": "espn_champions_league"
+    },
+    {
+      "home_team": "fB",
+      "away_team": "Stuttgart",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Champions League",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_fb",
+      "away_url": "#espn_team_stuttgart",
+      "source": "espn_champions_league"
+    }
+  ]
 }

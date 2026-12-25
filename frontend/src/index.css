@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 
 :root {
+  font-size: clamp(16px, calc(15px + 0.35vw), 18px);
   font-family: 'DM Sans', 'Segoe UI', sans-serif;
   color: #eef4f3;
   background: #080d0e;

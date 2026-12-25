@@ -1,45 +1,5 @@
 {
-  "timestamp": "2026-12-25T11:06:48.132229",
+  "timestamp": "2026-12-25T11:39:51.301397",
   "url": "https://www.espn.com/soccer/schedule/_/league/sui.1",
-  "data": [
-    {
-      "home_team": "Young Boys",
-      "away_team": "FC Thun",
-      "match_date": "2026-12-25",
-      "match_time": "TBD",
-      "league": "Swiss Super League",
-      "season": "2025-2026",
-      "venue": "Unknown Venue",
-      "tv_info": "Unknown",
-      "home_url": "#espn_team_young_boys",
-      "away_url": "#espn_team_fc_thun",
-      "source": "espn_swiss_super_league"
-    },
-    {
-      "home_team": "FC Basel",
-      "away_team": "FC Luzern",
-      "match_date": "2026-12-25",
-      "match_time": "TBD",
-      "league": "Swiss Super League",
-      "season": "2025-2026",
-      "venue": "Unknown Venue",
-      "tv_info": "Unknown",
-      "home_url": "#espn_team_fc_basel",
-      "away_url": "#espn_team_fc_luzern",
-      "source": "espn_swiss_super_league"
-    },
-    {
-      "home_team": "FC Sion",
-      "away_team": "Lausanne Sports",
-      "match_date": "2026-12-25",
-      "match_time": "TBD",
-      "league": "Swiss Super League",
-      "season": "2025-2026",
-      "venue": "Unknown Venue",
-      "tv_info": "Unknown",
-      "home_url": "#espn_team_fc_sion",
-      "away_url": "#espn_team_lausanne_sports",
-      "source": "espn_swiss_super_league"
-    }
-  ]
+  "data": []
 }

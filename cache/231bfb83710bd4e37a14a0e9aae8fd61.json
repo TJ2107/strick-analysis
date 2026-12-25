@@ -1,5 +1,71 @@
 {
-  "timestamp": "2026-12-25T11:06:52.444410",
+  "timestamp": "2026-12-25T11:40:00.252081",
   "url": "https://www.espn.com/soccer/schedule/_/league/swe.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "AIK",
+      "away_team": "Falkenbergs FF",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Swedish Allsvenskan",
+      "season": "2025-2026",
+      "venue": "Friends Arena, Stockholm, Sweden",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_aik",
+      "away_url": "#espn_team_falkenbergs_ff",
+      "source": "espn_swedish_allsvenskan"
+    },
+    {
+      "home_team": "IF Brommapojkarna",
+      "away_team": "Kalmar FF",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Swedish Allsvenskan",
+      "season": "2025-2026",
+      "venue": "Grimsta IP, Stockholm, Sweden",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_if_brommapojkarna",
+      "away_url": "#espn_team_kalmar_ff",
+      "source": "espn_swedish_allsvenskan"
+    },
+    {
+      "home_team": "IF Elfsborg",
+      "away_team": "GAIS",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Swedish Allsvenskan",
+      "season": "2025-2026",
+      "venue": "Boras Arena, Boras, Sweden",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_if_elfsborg",
+      "away_url": "#espn_team_gais",
+      "source": "espn_swedish_allsvenskan"
+    },
+    {
+      "home_team": "IFK Göteborg",
+      "away_team": "IFK Norrköping",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Swedish Allsvenskan",
+      "season": "2025-2026",
+      "venue": "Gamla Ullevi, Göteborg, Sweden",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_ifk_göteborg",
+      "away_url": "#espn_team_ifk_norrköping",
+      "source": "espn_swedish_allsvenskan"
+    },
+    {
+      "home_team": "Malmö FF",
+      "away_team": "IK Sirius",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "Swedish Allsvenskan",
+      "season": "2025-2026",
+      "venue": "Eleda Stadion, Malmo, Sweden",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_malmö_ff",
+      "away_url": "#espn_team_ik_sirius",
+      "source": "espn_swedish_allsvenskan"
+    }
+  ]
 }
