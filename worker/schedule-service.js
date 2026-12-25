@@ -11,10 +11,17 @@ export const SCOREBOARDS_PER_COMPETITION = DAYS_AHEAD_INCLUSIVE + 1;
 const MAX_CONCURRENT_FETCHES = 6;
 const MAX_SCOREBOARD_REQUESTS = 48;
 
+function isValidDateKey(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 export async function fetchScheduleGroup(
   requestedLeagueIds,
   fetchImpl = fetch,
   now = new Date(),
+  selectedDate = null,
 ) {
   const leagueIds = String(requestedLeagueIds ?? "")
     .split(",")
@@ -26,16 +33,33 @@ export async function fetchScheduleGroup(
   ) {
     throw new Error("leagues must contain valid ESPN league identifiers.");
   }
-  if (leagueIds.length * SCOREBOARDS_PER_COMPETITION > MAX_SCOREBOARD_REQUESTS) {
+  if (
+    selectedDate !== null
+    && !isValidDateKey(selectedDate)
+  ) {
+    throw new Error("match_date must be a valid YYYY-MM-DD date.");
+  }
+
+  const dates = selectedDate
+    ? [-1, 0, 1].map((offset) => {
+      const date = new Date(`${selectedDate}T00:00:00.000Z`);
+      date.setUTCDate(date.getUTCDate() + offset);
+      return date.toISOString().slice(0, 10).replaceAll("-", "");
+    })
+    : Array.from(
+      { length: DAYS_AHEAD_INCLUSIVE + 1 },
+      (_, offset) => utcDateKey(now, offset),
+    );
+  if (leagueIds.length * dates.length > MAX_SCOREBOARD_REQUESTS) {
     throw new Error(
       `This service group exceeds the ${MAX_SCOREBOARD_REQUESTS}-request Free-plan budget.`,
     );
   }
 
   const requests = leagueIds.flatMap((leagueId) =>
-    Array.from({ length: DAYS_AHEAD_INCLUSIVE + 1 }, (_, offset) => ({
+    dates.map((date) => ({
       leagueId,
-      date: utcDateKey(now, offset),
+      date,
     })),
   );
   const matches = [];
@@ -117,9 +141,13 @@ export async function fetchScheduleGroup(
 export default {
   async fetch(request, env) {
     try {
-      const leagueIds = new URL(request.url).searchParams.get("leagues");
+      const requestUrl = new URL(request.url);
+      const leagueIds = requestUrl.searchParams.get("leagues");
+      const selectedDate = requestUrl.searchParams.get("match_date");
       const fetchEspn = createEspnFetch(env?.ESPN_EGRESS);
-      return Response.json(await fetchScheduleGroup(leagueIds, fetchEspn));
+      return Response.json(
+        await fetchScheduleGroup(leagueIds, fetchEspn, new Date(), selectedDate),
+      );
     } catch (error) {
       console.error("Could not load ESPN fixtures:", error);
       return Response.json(

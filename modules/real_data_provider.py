@@ -74,13 +74,13 @@ class RealDataProvider:
         return PlayedMatchesFilter().filter_out_played_matches(unique_matches)
     
     @exponential_backoff_retry(max_retries=2, base_delay=1, max_delay=10)
-    def expand_matches(self, target_count=100):
+    def expand_matches(self, target_count=100, match_date=None):
         """Expansion function to get target number of matches from ESPN source only"""
         all_matches = []
         
         # Try to get matches only from ESPN source
         try:
-            matches = self._get_from_espn_expansion()
+            matches = self._get_from_espn_expansion(target_count, match_date)
             if matches and isinstance(matches, list):
                 # Filter out invalid matches
                 valid_matches = [match for match in matches if self._is_valid_match(match)]
@@ -174,13 +174,13 @@ class RealDataProvider:
         
         return unique_matches
     
-    def _get_from_espn_expansion(self):
+    def _get_from_espn_expansion(self, target_count=100, match_date=None):
         """Get matches from ESPN using expansion function"""
         if not self.espn_scraper:
             return []
         
         try:
-            matches = self.espn_scraper.expand_matches(100)  # Increase to get more matches
+            matches = self.espn_scraper.expand_matches(target_count, match_date)
             if matches and isinstance(matches, list):
                 logging.info(f"[EXPANSION_SUCCESS] {len(matches)} matches retrieved from ESPN")
                 # Validate matches

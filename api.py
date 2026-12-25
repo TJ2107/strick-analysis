@@ -894,16 +894,41 @@ def get_match_player_stats(match_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/matches/refresh")
-def refresh_matches() -> dict[str, Any]:
+def refresh_matches(match_date: str | None = None) -> dict[str, Any]:
+    if match_date is not None:
+        try:
+            parsed_date = date.fromisoformat(match_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="La date doit être au format AAAA-MM-JJ.",
+            ) from exc
+        if parsed_date.isoformat() != match_date:
+            raise HTTPException(
+                status_code=400,
+                detail="La date doit être au format AAAA-MM-JJ.",
+            )
+
     if not _refresh_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Une actualisation des matchs est déjà en cours.")
 
     try:
-        _archive_expired_results()
+        if match_date is None:
+            _archive_expired_results()
         provider = RealDataProvider()
-        matches = provider.expand_matches(100)
+        matches = (
+            provider.expand_matches(1000, match_date=match_date)
+            if match_date is not None
+            else provider.expand_matches(100)
+        )
         upcoming_matches = PlayedMatchesFilter().filter_out_played_matches(matches)
         if not upcoming_matches:
+            if match_date is not None:
+                return {
+                    "matches": [],
+                    "count": 0,
+                    "last_updated": datetime.now().isoformat(timespec="seconds"),
+                }
             raise HTTPException(
                 status_code=503,
                 detail="Aucun match à venir n’a été trouvé. Réessayez plus tard.",
@@ -921,13 +946,20 @@ def refresh_matches() -> dict[str, Any]:
         results = [analyze_espn_fixture(match, model) for match in upcoming_matches]
         results = PlayedMatchesFilter().filter_out_played_matches(results)
         if not results:
+            if match_date is not None:
+                return {
+                    "matches": [],
+                    "count": 0,
+                    "last_updated": datetime.now().isoformat(timespec="seconds"),
+                }
             raise HTTPException(
                 status_code=503,
                 detail="Les matchs ont été récupérés, mais aucune analyse n’a pu être produite.",
             )
 
-        _write_match_file(_results_path, results)
-        logging.info("Saved %s upcoming web analyses to %s", len(results), _results_path)
+        if match_date is None:
+            _write_match_file(_results_path, results)
+            logging.info("Saved %s upcoming web analyses to %s", len(results), _results_path)
 
         return {
             "matches": results,

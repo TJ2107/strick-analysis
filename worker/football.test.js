@@ -469,6 +469,65 @@ test("routes schedule requests through the configured ESPN egress binding", asyn
   assert.equal(result.competition_coverage[0].league_id, "gre.1");
 });
 
+test("fetches only the selected ESPN scoreboard date", async () => {
+  const requestedUrls = [];
+  const result = await fetchScheduleGroup(
+    "eng.1",
+    async (input) => {
+      requestedUrls.push(new URL(input));
+      return Response.json({
+        leagues: [{ name: "Premier League" }],
+        events: [event({
+          id: "selected-date",
+          date: "2026-12-26T18:30:00Z",
+        })],
+      });
+    },
+    now,
+    "2026-12-26",
+  );
+
+  assert.equal(requestedUrls.length, 3);
+  assert.deepEqual(
+    requestedUrls.map((url) => url.searchParams.get("dates")),
+    ["20261225", "20261226", "20261227"],
+  );
+  assert.equal(result.attempted_requests, 3);
+  assert.equal(result.matches[0].match_id, "selected-date");
+  assert.equal(result.matches[0].match_date, "2026-12-26");
+});
+
+test("rejects invalid selected match dates", async () => {
+  await assert.rejects(
+    fetchScheduleGroup("eng.1", async () => Response.json({ events: [] }), now, "2026-02-30"),
+    /valid YYYY-MM-DD date/,
+  );
+});
+
+test("passes the selected date through the schedule worker endpoint", async () => {
+  const requestedUrls = [];
+  const response = await scheduleService.fetch(
+    new Request(
+      "https://schedule.internal/fixtures?leagues=eng.1&match_date=2026-12-26",
+    ),
+    {
+      ESPN_EGRESS: {
+        async fetch(input) {
+          requestedUrls.push(new URL(input));
+          return Response.json({ events: [] });
+        },
+      },
+    },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(requestedUrls.length, 3);
+  assert.deepEqual(
+    requestedUrls.map((url) => url.searchParams.get("dates")),
+    ["20261225", "20261226", "20261227"],
+  );
+});
+
 test("reports partial ESPN schedule failures by competition", async () => {
   let calls = 0;
   const result = await fetchScheduleGroup(

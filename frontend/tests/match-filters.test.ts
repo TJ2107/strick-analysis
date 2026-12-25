@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getPeriodRange, matchesPeriod } from '../src/match-filters.ts'
+import { getLocalDateKey, getPeriodRange, matchesDate, matchesPeriod } from '../src/match-filters.ts'
 
 test('today and tomorrow use the local calendar date', () => {
   const now = new Date(2026, 11, 21, 23, 30)
@@ -51,4 +51,13 @@ test('period matching uses local kickoff dates when available', () => {
   assert.equal(matchesPeriod(match, 'tomorrow', now), true)
   assert.equal(matchesPeriod({ match_date: 'TBD' }, 'today', now), false)
   assert.equal(matchesPeriod({ match_date: '2026-12-30' }, 'all', now), true)
+})
+
+test('date matching uses the local kickoff date, including UTC boundary crossings', () => {
+  const kickoff = new Date(2026, 11, 22, 0, 15).toISOString()
+  const localDate = getLocalDateKey(new Date(kickoff))
+
+  assert.equal(matchesDate({ match_date: '2026-12-22', kickoff_utc: kickoff }, localDate), true)
+  assert.equal(matchesDate({ match_date: '2026-12-22', kickoff_utc: kickoff }, '2026-12-21'), false)
+  assert.equal(matchesDate({ match_date: 'TBD' }, null), true)
 })

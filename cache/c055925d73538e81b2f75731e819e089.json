@@ -1,5 +1,19 @@
 {
-  "timestamp": "2026-12-21T20:22:06.617445",
+  "timestamp": "2026-12-25T11:06:49.045610",
   "url": "https://www.espn.com/soccer/schedule/_/league/rsa.1",
-  "data": []
+  "data": [
+    {
+      "home_team": "Durban City",
+      "away_team": "Chippa United",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "South African Premier Division",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_durban_city",
+      "away_url": "#espn_team_chippa_united",
+      "source": "espn_south_african_premier_division"
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { User } from 'firebase/auth'
-import { getLocalDateKey, matchesPeriod, type MatchPeriod } from './match-filters'
+import { getLocalDateKey, matchesDate, matchesPeriod, type MatchPeriod } from './match-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
 import { createAnalysisWorkbook, type AnalysisExportMatch } from './analysis-export'
@@ -407,6 +407,17 @@ const PERIOD_OPTIONS: { value: MatchPeriod; label: string }[] = [
   { value: 'week', label: 'Cette semaine' },
 ]
 
+function analysisPeriodLabel(period: MatchPeriod, matchDate?: string | null) {
+  if (matchDate) {
+    const selectedDate = new Date(`${matchDate}T12:00:00`)
+    if (!Number.isNaN(selectedDate.getTime())) {
+      return `Matchs du ${selectedDate.toLocaleDateString('fr-FR', { dateStyle: 'long' })}`
+    }
+  }
+  return PERIOD_OPTIONS.find((option) => option.value === period)?.label
+    ?? 'Période sélectionnée'
+}
+
 const CONFEDERATION_OPTIONS = [
   { value: 'UEFA', label: 'UEFA · Europe' },
   { value: 'CAF', label: 'CAF · Afrique' },
@@ -417,11 +428,14 @@ const CONFEDERATION_OPTIONS = [
   { value: 'International', label: 'FIFA / International' },
 ]
 
-async function fetchMatches(refresh = false): Promise<MatchResponse> {
+async function fetchMatches(refresh = false, matchDate?: string): Promise<MatchResponse> {
   const endpoint = refresh ? '/api/matches/refresh' : '/api/matches'
+  const query = refresh && matchDate
+    ? `?match_date=${encodeURIComponent(matchDate)}`
+    : ''
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    response = await fetch(`${API_BASE_URL}${endpoint}${query}`, {
       method: refresh ? 'POST' : 'GET',
     })
   } catch (requestError) {
@@ -677,6 +691,8 @@ function App() {
   const [historySearch, setHistorySearch] = useState('')
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(20)
   const [selectedPeriod, setSelectedPeriod] = useState<MatchPeriod>('all')
+  const [selectedMatchDate, setSelectedMatchDate] = useState('')
+  const [activeMatchDate, setActiveMatchDate] = useState<string | null>(null)
   const [selectedLeague, setSelectedLeague] = useState('all')
   const [selectedConfederation, setSelectedConfederation] = useState('all')
   const [todayKey, setTodayKey] = useState(() => getLocalDateKey(new Date()))
@@ -755,18 +771,24 @@ function App() {
     }
   }
 
-  async function loadMatches(refresh = false) {
+  async function loadMatches(refresh = false, matchDate?: string) {
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setError('')
 
     try {
-      const result = await fetchMatches(refresh)
-      setMatches(result.matches)
+      const result = await fetchMatches(refresh, matchDate)
+      setMatches(
+        matchDate
+          ? result.matches.filter((match) => matchesDate(match, matchDate))
+          : result.matches,
+      )
       setLastUpdated(result.last_updated)
       setSourceCoverage(result.source_coverage ?? null)
+      setActiveMatchDate(matchDate ?? null)
+      if (matchDate) setSelectedPeriod('all')
       void loadApiHealth()
-      if (refresh) await loadHistory()
+      if (refresh && !matchDate) await loadHistory()
     } catch (requestError) {
       setError(
         requestError instanceof Error
@@ -836,14 +858,17 @@ function App() {
             ? `${match.expected_home_goals?.toFixed(2)} – ${match.expected_away_goals?.toFixed(2)}`
             : undefined,
       }))
-      const periodLabel = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)?.label
-        ?? 'Période sélectionnée'
+      const periodLabel = analysisPeriodLabel(selectedPeriod, activeMatchDate)
       const workbook = createAnalysisWorkbook(exportMatches, periodLabel, new Date(), logo)
       const buffer = new ArrayBuffer(workbook.byteLength)
       new Uint8Array(buffer).set(workbook)
-      const file = new File([buffer], `strick-analysis-${selectedPeriod}-${todayKey}.xlsx`, {
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      })
+      const file = new File(
+        [buffer],
+        `strick-analysis-${activeMatchDate ?? selectedPeriod}-${todayKey}.xlsx`,
+        {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      )
       downloadShareFiles([file])
     } catch (exportFailure) {
       setExportError(
@@ -870,11 +895,14 @@ function App() {
     setShareFeedback('')
     setShareError('')
     try {
-      const period = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)
-      const periodLabel = period?.label ?? 'Période sélectionnée'
+      const periodLabel = analysisPeriodLabel(selectedPeriod, activeMatchDate)
       const shareMatches = getShareMatches()
       const text = formatAnalysisShareText(shareMatches, periodLabel)
-      const files = await createAnalysisCardFiles(shareMatches, periodLabel, selectedPeriod)
+      const files = await createAnalysisCardFiles(
+        shareMatches,
+        periodLabel,
+        activeMatchDate ?? selectedPeriod,
+      )
       const title = `Strick Analysis · ${periodLabel}`
 
       if (typeof navigator.share === 'function') {
@@ -910,14 +938,17 @@ function App() {
     setShareFeedback('')
     setShareError('')
     try {
-      const period = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)
-      const periodLabel = period?.label ?? 'Période sélectionnée'
+      const periodLabel = analysisPeriodLabel(selectedPeriod, activeMatchDate)
       const text = formatAnalysisShareText(getShareMatches(), periodLabel)
       if (typeof navigator.clipboard?.writeText !== 'function') {
         throw new Error('Copie indisponible. Téléchargez la carte PNG et copiez le texte manuellement.')
       }
       await navigator.clipboard.writeText(text)
-      const files = await createAnalysisCardFiles(getShareMatches(), periodLabel, selectedPeriod)
+      const files = await createAnalysisCardFiles(
+        getShareMatches(),
+        periodLabel,
+        activeMatchDate ?? selectedPeriod,
+      )
       downloadShareFiles(files)
       setShareFeedback(
         `Légende copiée et ${files.length > 1 ? 'cartes' : 'carte'} téléchargée(s) pour ${platform}.`,
@@ -938,12 +969,11 @@ function App() {
     setShareFeedback('')
     setShareError('')
     try {
-      const period = PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)
-      const periodLabel = period?.label ?? 'Période sélectionnée'
+      const periodLabel = analysisPeriodLabel(selectedPeriod, activeMatchDate)
       const files = await createAnalysisCardFiles(
         getShareMatches(),
         periodLabel,
-        selectedPeriod,
+        activeMatchDate ?? selectedPeriod,
       )
       downloadShareFiles(files)
       setShareFeedback(
@@ -1152,15 +1182,30 @@ function App() {
         selectedLeague === 'all' || (match.league_id || match.league) === selectedLeague
       const matchesConfederation =
         selectedConfederation === 'all' || match.confederation === selectedConfederation
-      const matchesDate = matchesPeriod(match, selectedPeriod, periodNow)
+      const matchesSelectedDate = matchesDate(match, activeMatchDate)
+      const matchesPeriodFilter = matchesPeriod(match, selectedPeriod, periodNow)
       const matchesSearch =
         !query ||
         `${match.home_team} ${match.away_team} ${match.league} ${match.confederation ?? ''}`
           .toLocaleLowerCase('fr')
           .includes(query)
-      return matchesLeague && matchesConfederation && matchesDate && matchesSearch
+      return (
+        matchesLeague
+        && matchesConfederation
+        && matchesSelectedDate
+        && matchesPeriodFilter
+        && matchesSearch
+      )
     })
-  }, [matches, search, selectedLeague, selectedConfederation, selectedPeriod, todayKey])
+  }, [
+    matches,
+    search,
+    selectedLeague,
+    selectedConfederation,
+    selectedPeriod,
+    activeMatchDate,
+    todayKey,
+  ])
 
   const filteredHistory = useMemo(() => {
     const query = historySearch.trim().toLocaleLowerCase('fr')
@@ -1273,11 +1318,15 @@ function App() {
             <button
               className="refresh-button"
               type="button"
-              onClick={() => void loadMatches(true)}
+              onClick={() => void loadMatches(true, activeMatchDate ?? undefined)}
               disabled={refreshing}
             >
               <span className={refreshing ? 'refresh-icon spinning' : 'refresh-icon'}>↻</span>
-              {refreshing ? 'Actualisation…' : 'Actualiser'}
+              {refreshing
+                ? 'Actualisation…'
+                : activeMatchDate
+                  ? 'Actualiser la date'
+                  : 'Actualiser'}
             </button>
           </div>
         </header>
@@ -1578,12 +1627,56 @@ function App() {
                 </button>
               </div>
             </div>
+            <form
+              className="match-date-picker"
+              aria-label="Analyser les matchs d’une date"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (selectedMatchDate) void loadMatches(true, selectedMatchDate)
+              }}
+            >
+              <label className="match-date-field">
+                <span>Choisir la date des matchs</span>
+                <input
+                  type="date"
+                  value={selectedMatchDate}
+                  min={todayKey}
+                  required
+                  onChange={(event) => setSelectedMatchDate(event.target.value)}
+                />
+              </label>
+              <button
+                className="match-date-submit"
+                type="submit"
+                disabled={!selectedMatchDate || loading || refreshing}
+              >
+                {refreshing ? 'Analyse en cours…' : 'Analyser cette date'}
+              </button>
+              {(selectedMatchDate || activeMatchDate) && (
+                <button
+                  className="match-date-reset"
+                  type="button"
+                  onClick={() => {
+                    setSelectedMatchDate('')
+                    setSelectedPeriod('all')
+                    void loadMatches(false)
+                  }}
+                  disabled={loading || refreshing}
+                >
+                  Toutes les dates
+                </button>
+              )}
+              {activeMatchDate && (
+                <span className="match-date-active" role="status">
+                  {analysisPeriodLabel('all', activeMatchDate)}
+                </span>
+              )}
+            </form>
             {analysisSocialOptionsOpen && (
               <SocialShareActions
                 text={formatAnalysisShareText(
                   getShareMatches(),
-                  PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)?.label
-                    ?? 'Période sélectionnée',
+                  analysisPeriodLabel(selectedPeriod, activeMatchDate),
                 )}
                 url={window.location.href}
                 onPrepareUpload={(platform) => void prepareAnalysisForUpload(platform)}
@@ -1665,20 +1758,32 @@ function App() {
             ) : (
               <div className="empty-state">
                 <div className="empty-ball">⚽</div>
-                <h3>{matches.length ? 'Aucun résultat pour ces filtres' : 'Aucune rencontre à venir'}</h3>
+                <h3>
+                  {activeMatchDate
+                    ? 'Aucun match à cette date'
+                    : matches.length
+                      ? 'Aucun résultat pour ces filtres'
+                      : 'Aucune rencontre à venir'}
+                </h3>
                 <p>
-                  {matches.length
-                    ? 'Essayez une autre date, confédération, équipe ou compétition.'
-                    : 'Actualisez les calendriers pour rechercher de nouvelles rencontres.'}
+                  {activeMatchDate
+                    ? `Aucune rencontre à analyser le ${new Date(`${activeMatchDate}T12:00:00`).toLocaleDateString('fr-FR')}.`
+                    : matches.length
+                      ? 'Essayez une autre date, confédération, équipe ou compétition.'
+                      : 'Actualisez les calendriers pour rechercher de nouvelles rencontres.'}
                 </p>
-                {!matches.length && (
+                {(!matches.length || activeMatchDate) && (
                   <button
                     className="refresh-button"
                     type="button"
-                    onClick={() => void loadMatches(true)}
+                    onClick={() => void loadMatches(true, activeMatchDate ?? undefined)}
                     disabled={refreshing}
                   >
-                    {refreshing ? 'Recherche en cours…' : 'Rechercher des matchs'}
+                    {refreshing
+                      ? 'Recherche en cours…'
+                      : activeMatchDate
+                        ? 'Rechercher cette date'
+                        : 'Rechercher des matchs'}
                   </button>
                 )}
               </div>
@@ -1692,8 +1797,7 @@ function App() {
                 <p>ANALYSES DE MATCHS</p>
                 <h1>Calendrier &amp; prévisions</h1>
                 <span>
-                  {PERIOD_OPTIONS.find((option) => option.value === selectedPeriod)?.label
-                    ?? 'Période sélectionnée'}
+                  {analysisPeriodLabel(selectedPeriod, activeMatchDate)}
                   {' · '}{filteredMatches.length} rencontre(s)
                 </span>
               </div>

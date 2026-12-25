@@ -120,6 +120,11 @@ npm run dev
    rencontres auprès d'ESPN, relance l'analyse et met à jour le CSV des
    résultats.
 
+Le calendrier de la section **Calendrier & prévisions** permet aussi de choisir
+une date à partir d'aujourd'hui et de demander son analyse à ESPN. La recherche
+ciblée tient compte du fuseau horaire du navigateur et ne remplace pas le
+calendrier général ni son CSV.
+
 En local, l'API est disponible sur `http://127.0.0.1:8000` et sa documentation
 interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
 production, le Worker Cloudflare sert l'interface et expose les routes `/api`

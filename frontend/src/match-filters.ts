@@ -63,6 +63,13 @@ function matchLocalDateKey(match: MatchDateFields): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(match.match_date) ? match.match_date : null
 }
 
+export function matchesDate(
+  match: MatchDateFields,
+  selectedDate: string | null,
+): boolean {
+  return selectedDate === null || matchLocalDateKey(match) === selectedDate
+}
+
 export function matchesPeriod(
   match: MatchDateFields,
   period: MatchPeriod,

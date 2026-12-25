@@ -63,22 +63,32 @@ class ESPNSoccerScraper:
             'Swedish Allsvenskan': 'https://www.espn.com/soccer/schedule/_/league/swe.1'
         }
 
-    def _get_structured_api_matches(self, target_count=100):
+    def _get_structured_api_matches(self, target_count=100, match_date=None):
         """Get football fixtures from ESPN's structured JSON scoreboard API."""
         all_matches = []
 
         today = datetime.now()
+        if match_date:
+            try:
+                selected_day = datetime.strptime(match_date, '%Y-%m-%d')
+                target_dates = [
+                    selected_day + timedelta(days=offset)
+                    for offset in (-1, 0, 1)
+                ]
+            except ValueError as exc:
+                raise ValueError("match_date must use the YYYY-MM-DD format.") from exc
+        else:
+            target_dates = [today + timedelta(days=offset) for offset in range(8)]
 
-        # ESPN can publish only a few fixtures on a given day. Query today plus
-        # the following seven days, while adding as many leagues as possible.
+        # ESPN can publish only a few fixtures per competition; date searches
+        # remain scoped to their requested day.
         for league_name, schedule_url in self.league_urls.items():
             league_id = schedule_url.rsplit('/league/', 1)[-1]
 
-            for days_offset in range(8):
+            for target_date in target_dates:
                 if len(all_matches) >= target_count:
                     break
 
-                target_date = today + timedelta(days=days_offset)
                 date_param = target_date.strftime('%Y%m%d')
 
                 try:
@@ -161,7 +171,7 @@ class ESPNSoccerScraper:
 
         return unique_matches[:target_count]
         
-    def expand_matches(self, target_count=100):
+    def expand_matches(self, target_count=100, match_date=None):
         """
         Expansion function to retrieve target number of matches from ESPN
         
@@ -176,7 +186,9 @@ class ESPNSoccerScraper:
         all_matches = []
         
         try:
-            api_matches = self._get_structured_api_matches(target_count)
+            api_matches = self._get_structured_api_matches(target_count, match_date)
+            if match_date:
+                return api_matches[:target_count]
             if len(api_matches) >= target_count:
                 logging.info(f"[API_SUCCESS] Retrieved {len(api_matches)} structured matches from ESPN")
                 return api_matches

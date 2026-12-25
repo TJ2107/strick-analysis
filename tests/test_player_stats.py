@@ -8,6 +8,7 @@ from unittest.mock import patch
 import api
 from modules.espn_scraper import ESPNSoccerScraper
 from modules.player_stats import parse_completed_match_stats, parse_season_roster
+from modules.real_data_provider import RealDataProvider
 
 
 class FakeResponse:
@@ -52,6 +53,71 @@ class PlayerStatsTests(unittest.TestCase):
 
         self.assertEqual(match["match_id"], "123")
         self.assertEqual(match["kickoff_utc"], "2026-12-26T12:30:00Z")
+
+    def test_schedule_scraper_queries_only_the_selected_match_date(self):
+        scraper = ESPNSoccerScraper()
+        scraper.league_urls = {
+            "Premier League": "https://www.espn.com/soccer/schedule/_/league/eng.1",
+        }
+        scoreboard = {
+            "events": [{
+                "id": "123",
+                "date": "2026-12-28T12:30:00Z",
+                "season": {"year": 2026},
+                "status": {"type": {"name": "STATUS_SCHEDULED"}},
+                "competitions": [{
+                    "competitors": [
+                        {
+                            "homeAway": "home",
+                            "team": {"id": "1", "displayName": "Home Club"},
+                        },
+                        {
+                            "homeAway": "away",
+                            "team": {"id": "2", "displayName": "Away Club"},
+                        },
+                    ],
+                }],
+            }],
+        }
+
+        with patch.object(
+            scraper.session,
+            "get",
+            return_value=FakeResponse(scoreboard),
+        ) as get:
+            matches = scraper.expand_matches(100, "2026-12-28")
+
+        self.assertEqual(get.call_count, 3)
+        self.assertEqual(
+            [call.args[0].split("dates=")[-1].split("&")[0] for call in get.call_args_list],
+            ["20261227", "20261228", "20261229"],
+        )
+        self.assertEqual(matches[0]["match_date"], "2026-12-28")
+
+    def test_real_data_provider_passes_selected_date_to_espn_scraper(self):
+        fixture = {
+            "home_team": "Home Club",
+            "away_team": "Away Club",
+            "match_date": "2026-12-28",
+            "match_time": "12:30",
+        }
+
+        class FakeScraper:
+            def _clean_team_name(self, value):
+                return value
+
+            def expand_matches(self, target_count, match_date):
+                self.request = (target_count, match_date)
+                return [fixture]
+
+        provider = RealDataProvider()
+        scraper = FakeScraper()
+        provider.espn_scraper = scraper
+
+        matches = provider.expand_matches(1000, match_date="2026-12-28")
+
+        self.assertEqual(scraper.request, (1000, "2026-12-28"))
+        self.assertEqual(matches[0]["match_date"], "2026-12-28")
 
     def test_parses_player_season_stats_from_team_roster(self):
         team = parse_season_roster({

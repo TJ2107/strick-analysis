@@ -1,0 +1,6 @@
+home_team,away_team,match_date,match_time,season,prob_under_2_5,prob_over_2_5,prob_btts,confidence,bet,league,match_day,time_factor,analysis_status
+FC Famalicao,FC Porto,2026-12-21,20:45,2025-2026,0.15,0.85,0.61,5.3,"+ DE 2,5 BUTS",Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+Orlando Pirates,Polokwane City FC,2026-12-22,17:30,2025-2026,0.15,0.85,0.53,5.1,"+ DE 2,5 BUTS",South African Premier Division,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Sporting CP,Estoril,2026-12-22,20:45,2025-2026,0.15,0.2,0.43,3.0,No Bet,Primeira Liga,Monday 21 December 2026,Soirée - Ambiance électrique,BASIC_SCAN
+Durban City,Chippa United,2026-12-23,17:30,2025-2026,0.35,0.15,0.43,3.7,No Bet,South African Premier Division,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN
+Olympiacos,AEK Athens,2026-12-23,18:00,2025-2026,0.15,0.85,0.51,5.1,"+ DE 2,5 BUTS",Super League Greece,Monday 21 December 2026,Fin d'après-midi - Bon timing,BASIC_SCAN

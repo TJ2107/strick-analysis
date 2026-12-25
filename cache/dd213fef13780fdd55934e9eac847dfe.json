@@ -1,19 +1,5 @@
 {
-  "timestamp": "2026-12-21T20:22:01.027545",
+  "timestamp": "2026-12-25T11:06:47.022509",
   "url": "https://www.espn.com/soccer/schedule/_/league/caf.champions",
-  "data": [
-    {
-      "home_team": "Wiliete SC",
-      "away_team": "FC Nouadhibou",
-      "match_date": "2026-12-21",
-      "match_time": "TBD",
-      "league": "CAF Champions League",
-      "season": "2025-2026",
-      "venue": "Unknown Venue",
-      "tv_info": "Unknown",
-      "home_url": "#espn_team_wiliete_sc",
-      "away_url": "#espn_team_fc_nouadhibou",
-      "source": "espn_caf_champions_league"
-    }
-  ]
+  "data": []
 }

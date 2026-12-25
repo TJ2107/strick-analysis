@@ -1,32 +1,5 @@
 {
-  "timestamp": "2026-12-21T20:22:05.221331",
+  "timestamp": "2026-12-25T11:06:48.210964",
   "url": "https://www.espn.com/soccer/schedule/_/league/ksa.1",
-  "data": [
-    {
-      "home_team": "Al Riyadh",
-      "away_team": "Al Hilal",
-      "match_date": "2026-12-21",
-      "match_time": "TBD",
-      "league": "Saudi Pro League",
-      "season": "2025-2026",
-      "venue": "Unknown Venue",
-      "tv_info": "Unknown",
-      "home_url": "#espn_team_al_riyadh",
-      "away_url": "#espn_team_al_hilal",
-      "source": "espn_saudi_pro_league"
-    },
-    {
-      "home_team": "Al Ittihad",
-      "away_team": "Al Shabab",
-      "match_date": "2026-12-21",
-      "match_time": "TBD",
-      "league": "Saudi Pro League",
-      "season": "2025-2026",
-      "venue": "Unknown Venue",
-      "tv_info": "Unknown",
-      "home_url": "#espn_team_al_ittihad",
-      "away_url": "#espn_team_al_shabab",
-      "source": "espn_saudi_pro_league"
-    }
-  ]
+  "data": []
 }

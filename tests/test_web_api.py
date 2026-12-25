@@ -312,6 +312,60 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(response["count"], 1)
         self.assertEqual(saved_results[0]["home_team"], "Future FC")
 
+    def test_refresh_analyzes_a_selected_date_without_replacing_saved_matches(self):
+        selected_date = (date.today() + timedelta(days=3)).isoformat()
+        fixture = {
+            "home_team": "Date FC",
+            "away_team": "Calendar United",
+            "match_date": selected_date,
+            "match_time": "20:00",
+            "league": "League",
+            "status": "UPCOMING",
+        }
+        analysis = {**fixture, "confidence": 6.2, "bet": "No Bet"}
+
+        class FakeProvider:
+            def expand_matches(self, _target_count, match_date=None):
+                self.match_date = match_date
+                return [fixture]
+
+        with tempfile.TemporaryDirectory() as directory:
+            results_path = Path(directory) / "results.csv"
+            results_path.write_text("existing results", encoding="utf-8")
+            with (
+                patch.object(api, "_results_path", results_path),
+                patch.object(api, "RealDataProvider", FakeProvider),
+                patch.object(api, "load_trained_model", return_value={"version": "test"}),
+                patch.object(api, "analyze_espn_fixture", return_value=analysis),
+            ):
+                response = api.refresh_matches(match_date=selected_date)
+
+            self.assertEqual(results_path.read_text(encoding="utf-8"), "existing results")
+
+        self.assertEqual(response["count"], 1)
+        self.assertEqual(response["matches"][0]["match_date"], selected_date)
+
+    def test_refresh_accepts_empty_results_for_a_selected_date(self):
+        class EmptyProvider:
+            def expand_matches(self, _target_count, match_date=None):
+                return []
+
+        selected_date = (date.today() + timedelta(days=3)).isoformat()
+        with (
+            patch.object(api, "RealDataProvider", EmptyProvider),
+            patch.object(api, "load_trained_model", side_effect=AssertionError),
+        ):
+            response = api.refresh_matches(match_date=selected_date)
+
+        self.assertEqual(response["matches"], [])
+        self.assertEqual(response["count"], 0)
+
+    def test_refresh_rejects_an_invalid_selected_date(self):
+        with self.assertRaises(HTTPException) as raised:
+            api.refresh_matches(match_date="2026-02-30")
+
+        self.assertEqual(raised.exception.status_code, 400)
+
     def test_refresh_keeps_existing_results_when_no_future_matches_exist(self):
         class EmptyProvider:
             def expand_matches(self, _target_count):

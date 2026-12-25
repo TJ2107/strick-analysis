@@ -1,5 +1,19 @@
 {
-  "timestamp": "2026-12-21T20:22:08.141899",
+  "timestamp": "2026-12-25T11:06:50.825812",
   "url": "https://www.espn.com/soccer/schedule/_/league/esp.2",
-  "data": []
+  "data": [
+    {
+      "home_team": "RC Celta Fortuna",
+      "away_team": "Eldense",
+      "match_date": "2026-12-25",
+      "match_time": "TBD",
+      "league": "LaLiga 2",
+      "season": "2025-2026",
+      "venue": "Unknown Venue",
+      "tv_info": "Unknown",
+      "home_url": "#espn_team_rc_celta_fortuna",
+      "away_url": "#espn_team_eldense",
+      "source": "espn_laliga_2"
+    }
+  ]
 }

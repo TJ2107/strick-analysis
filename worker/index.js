@@ -282,7 +282,13 @@ async function fetchPlayerStats(env, matchId) {
   return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 
-async function refreshMatches(env) {
+function isValidMatchDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+async function refreshMatches(env, selectedDate = null) {
   const services = [
     env.SCHEDULE_1,
     env.SCHEDULE_2,
@@ -298,6 +304,9 @@ async function refreshMatches(env) {
   const matches = [];
   let successfulRequests = 0;
   const competitionReports = [];
+  const scoreboardsPerCompetition = selectedDate
+    ? 3
+    : SCOREBOARDS_PER_COMPETITION;
 
   for (let offset = 0; offset < scheduleGroups.length; offset += services.length) {
     const groupResponses = await Promise.all(
@@ -305,6 +314,7 @@ async function refreshMatches(env) {
         const service = services[(offset + index) % services.length];
         const url = new URL("https://schedule.internal/fixtures");
         url.searchParams.set("leagues", leagueIds.join(","));
+        if (selectedDate) url.searchParams.set("match_date", selectedDate);
         try {
           const response = await service.fetch(url);
           if (!response.ok) {
@@ -312,12 +322,12 @@ async function refreshMatches(env) {
             console.error(`Schedule worker failed (${response.status}): ${detail}`);
             return {
               matches: [],
-              attempted_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
-              failed_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
+              attempted_requests: leagueIds.length * scoreboardsPerCompetition,
+              failed_requests: leagueIds.length * scoreboardsPerCompetition,
               competition_coverage: leagueIds.map((league_id) => ({
                 league_id,
-                attempted_requests: SCOREBOARDS_PER_COMPETITION,
-                failed_requests: SCOREBOARDS_PER_COMPETITION,
+                attempted_requests: scoreboardsPerCompetition,
+                failed_requests: scoreboardsPerCompetition,
                 error_summaries: [`Calendrier ESPN indisponible (HTTP ${response.status}).`],
               })),
             };
@@ -333,12 +343,12 @@ async function refreshMatches(env) {
           console.error("Could not call a schedule worker:", error);
           return {
             matches: [],
-            attempted_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
-            failed_requests: leagueIds.length * SCOREBOARDS_PER_COMPETITION,
+            attempted_requests: leagueIds.length * scoreboardsPerCompetition,
+            failed_requests: leagueIds.length * scoreboardsPerCompetition,
             competition_coverage: leagueIds.map((league_id) => ({
               league_id,
-              attempted_requests: SCOREBOARDS_PER_COMPETITION,
-              failed_requests: SCOREBOARDS_PER_COMPETITION,
+              attempted_requests: scoreboardsPerCompetition,
+              failed_requests: scoreboardsPerCompetition,
               error_summaries: [
                 error instanceof Error
                   ? error.message
@@ -588,6 +598,14 @@ export default {
     }
 
     if (pathname === "/api/matches/refresh" && request.method === "POST") {
+      const matchDate = new URL(request.url).searchParams.get("match_date");
+      if (matchDate && !isValidMatchDate(matchDate)) {
+        return Response.json(
+          { detail: "La date doit être une date valide au format AAAA-MM-JJ." },
+          { status: 400 },
+        );
+      }
+
       const lockResponse = await cacheRequest(env, "/lock", {});
       const { acquired } = await lockResponse.json();
       if (!acquired) {
@@ -598,7 +616,7 @@ export default {
       }
 
       try {
-        const result = await refreshMatches(env);
+        const result = await refreshMatches(env, matchDate);
         if (!result) {
           return Response.json(
             { detail: "Aucun match à venir n’a été trouvé. Réessayez plus tard." },
@@ -606,9 +624,11 @@ export default {
           );
         }
 
-        const cacheResponse = await cacheRequest(env, "/cache", result);
-        if (!cacheResponse.ok) {
-          throw new Error("Impossible d’enregistrer les résultats actualisés.");
+        if (!matchDate) {
+          const cacheResponse = await cacheRequest(env, "/cache", result);
+          if (!cacheResponse.ok) {
+            throw new Error("Impossible d’enregistrer les résultats actualisés.");
+          }
         }
         return Response.json(result);
       } catch (error) {
