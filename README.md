@@ -164,8 +164,12 @@ propositions archivées sont enregistrées à côté du CSV des matchs dans un f
 Jusqu'aux 500 propositions les plus récentes sont gardées. Le chargement de
 l'historique synchronise par lots les scores finaux ESPN à partir de l'identifiant
 du match, de la compétition et de la date, sans modifier les probabilités ou le
-pronostic initial. Chaque appel vérifie au plus 40 calendriers compétition/date;
-les matchs encore en attente sont réessayés après six heures.
+pronostic initial. Pour les anciennes archives sans identifiants ESPN, l'API
+recherche une correspondance unique à partir de la compétition, de la date et
+des deux équipes dans le bon ordre; les cas absents ou ambigus restent sans
+identifiant. Chaque appel vérifie au plus 40 calendriers compétition/date; les
+matchs encore en attente sont réessayés après six heures. Les rencontres
+reportées ou annulées n'affichent pas de score final.
 
 Chaque carte de match propose aussi un chargement à la demande des statistiques
 ESPN des joueurs. Pour les rencontres à venir, `GET /api/matches/{match_id}/stats`
@@ -200,7 +204,8 @@ Brier 1N2 (somme des trois issues), la perte logarithmique 1N2, le Brier Over 2,
 le Brier BTTS et une courbe de calibration Over 2,5. Les matchs sans score final ou
 sans probabilités valides sont exclus du calcul concerné; chaque métrique indique
 son nombre d'observations. Les anciennes archives ne peuvent être évaluées que si
-elles contiennent un identifiant ESPN, une ligue et une date exploitables.
+elles contiennent ou permettent de retrouver une correspondance ESPN unique, ainsi
+que des probabilités exploitables.
 Les pronostics qui n'ont jamais été archivés ne peuvent pas être reconstruits
 rétroactivement.
 

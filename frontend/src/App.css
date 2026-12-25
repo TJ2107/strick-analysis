@@ -1920,6 +1920,11 @@
   white-space: nowrap;
 }
 
+.result-status-tag {
+  border-color: rgba(238, 183, 109, 0.3);
+  color: #eeb76d;
+}
+
 .match-date {
   flex: 0 0 auto;
   color: #84918e;

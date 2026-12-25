@@ -1,13 +1,16 @@
 """HTTP API for the Strick Analysis web dashboard."""
 
+import ast
 import logging
 import math
 import os
 import re
 import tempfile
 import threading
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +20,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from config.settings import ANALYSIS_CONFIG
+from modules.espn_scraper import ESPNSoccerScraper
 from modules.espn_model import analyze_espn_fixture, load_trained_model
 from modules.played_matches_filter import PlayedMatchesFilter
 from modules.player_stats import parse_completed_match_stats, parse_season_roster
@@ -56,6 +60,32 @@ def _history_path() -> Path:
     return _results_path.with_name(f"{_results_path.stem}.history{suffix}")
 
 
+def _normalize_saved_espn_id(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return str(int(value))
+    identifier = str(value).strip()
+    if re.fullmatch(r"\d+\.0", identifier):
+        identifier = identifier[:-2]
+    return identifier or None
+
+
+def _normalize_saved_data_coverage(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, str) and value.strip():
+        try:
+            value = ast.literal_eval(value)
+        except (SyntaxError, ValueError):
+            logging.warning("Ignoring malformed saved match data coverage.")
+            return None
+    if not isinstance(value, dict):
+        return None
+    if not isinstance(value.get("home_team"), dict) or not isinstance(value.get("away_team"), dict):
+        logging.warning("Ignoring incomplete saved match data coverage.")
+        return None
+    return value
+
+
 def _read_match_file(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
@@ -67,6 +97,14 @@ def _read_match_file(path: Path) -> list[dict[str, Any]]:
         raise HTTPException(status_code=500, detail="Impossible de lire les matchs enregistrés.") from exc
 
     records = dataframe.astype(object).where(pd.notna(dataframe), None).to_dict("records")
+    for record in records:
+        for field in ("match_id", "home_team_id", "away_team_id"):
+            if field in record:
+                record[field] = _normalize_saved_espn_id(record[field])
+        if "data_coverage" in record:
+            record["data_coverage"] = _normalize_saved_data_coverage(
+                record["data_coverage"]
+            )
     return records
 
 
@@ -236,6 +274,133 @@ def _parse_espn_result(event: dict[str, Any]) -> dict[str, Any] | None:
     return {"match_id": match_id, "result_status": "AWAITING_RESULT"}
 
 
+def _normalized_match_name(value: Any) -> str:
+    decomposed = unicodedata.normalize("NFKD", str(value or "")).casefold()
+    return "".join(
+        character
+        for character in decomposed
+        if not unicodedata.combining(character) and character.isalnum()
+    )
+
+
+@lru_cache(maxsize=1)
+def _espn_league_ids_by_name() -> dict[str, str]:
+    scraper = ESPNSoccerScraper()
+    try:
+        league_ids: dict[str, set[str]] = {}
+        for league_name, schedule_url in scraper.league_urls.items():
+            key = _normalized_match_name(league_name)
+            league_ids.setdefault(key, set()).add(schedule_url.rsplit("/league/", 1)[-1])
+        return {
+            league_name: next(iter(ids))
+            for league_name, ids in league_ids.items()
+            if len(ids) == 1
+        }
+    finally:
+        scraper.session.close()
+
+
+def _fetch_espn_scoreboard(
+    league_id: str,
+    match_date: str,
+) -> tuple[list[dict[str, Any]], str | None]:
+    url = (
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/"
+        f"{league_id}/scoreboard"
+    )
+    try:
+        response = requests.get(
+            url,
+            params={"dates": match_date.replace("-", ""), "limit": 100},
+            timeout=10,
+        )
+        response.raise_for_status()
+        events = response.json().get("events") or []
+        return [event for event in events if isinstance(event, dict)], None
+    except (requests.RequestException, ValueError, TypeError, AttributeError) as exc:
+        logging.exception(
+            "Could not retrieve ESPN scoreboard for %s on %s",
+            league_id,
+            match_date,
+        )
+        return [], str(exc)
+
+
+def _resolve_archived_match(
+    match: dict[str, Any],
+    league_id: str,
+    match_date: str,
+    checked_at: str,
+    events: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, str | None]:
+    home_name = _normalized_match_name(match.get("home_team"))
+    away_name = _normalized_match_name(match.get("away_team"))
+    if not home_name or not away_name or home_name == away_name:
+        return None, "Noms d’équipes incomplets ou invalides."
+
+    requested_match_id = str(match.get("match_id") or "").strip()
+    candidates: dict[str, dict[str, Any]] = {}
+    for event in events:
+        event_id = str(event.get("id") or "").strip()
+        if not event_id or (requested_match_id and event_id != requested_match_id):
+            continue
+
+        competitions = event.get("competitions") or []
+        competition = competitions[0] if competitions else {}
+        competitors = competition.get("competitors") or []
+        home = next(
+            (team for team in competitors if team.get("homeAway") == "home"),
+            None,
+        )
+        away = next(
+            (team for team in competitors if team.get("homeAway") == "away"),
+            None,
+        )
+        if not home or not away:
+            continue
+
+        if (
+            _normalized_match_name(
+                ((home.get("team") or {}).get("displayName"))
+                or ((home.get("team") or {}).get("name"))
+            ) == home_name
+            and _normalized_match_name(
+                ((away.get("team") or {}).get("displayName"))
+                or ((away.get("team") or {}).get("name"))
+            ) == away_name
+        ):
+            candidates[event_id] = event
+
+    if len(candidates) != 1:
+        if candidates:
+            return None, "Plusieurs matchs ESPN correspondent ; aucun identifiant n’a été associé."
+        return None, "Aucun match ESPN ne correspond exactement à la compétition, la date et aux équipes."
+
+    event = next(iter(candidates.values()))
+    result = _parse_espn_result(event)
+    if result is None:
+        return None, "Le match ESPN trouvé ne possède pas d’identifiant exploitable."
+
+    competition = (event.get("competitions") or [{}])[0]
+    competitors = competition.get("competitors") or []
+    home = next(team for team in competitors if team.get("homeAway") == "home")
+    away = next(team for team in competitors if team.get("homeAway") == "away")
+    update = {
+        **result,
+        "league_id": league_id,
+        "result_checked_at": checked_at,
+        "result_sync_error": None,
+    }
+    for field, team in (("home_team_id", home), ("away_team_id", away)):
+        team_id = str((team.get("team") or {}).get("id") or "").strip()
+        if team_id:
+            update[field] = team_id
+    kickoff_utc = str(event.get("date") or "").strip()
+    if kickoff_utc:
+        update["kickoff_utc"] = kickoff_utc
+    return update, None
+
+
 def _sync_archived_match_results(
     history: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -243,10 +408,11 @@ def _sync_archived_match_results(
     checked_at = now.isoformat(timespec="seconds")
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     updates: list[dict[str, Any]] = []
+    backfill_updates: dict[str, dict[str, Any]] = {}
+    backfill_rows: list[tuple[str, dict[str, Any], str, str]] = []
+    league_ids_by_name: dict[str, str] | None = None
 
     for match in history:
-        if str(match.get("result_status") or "").upper() in _TERMINAL_RESULT_STATUSES:
-            continue
         previous_check = str(match.get("result_checked_at") or "").strip()
         if previous_check:
             try:
@@ -260,40 +426,134 @@ def _sync_archived_match_results(
                     continue
 
         match_id = str(match.get("match_id") or "").strip()
-        scoreboard_key = _scoreboard_group_key(match)
-        if not match_id or scoreboard_key is None:
-            if match_id:
-                updates.append({
-                    "match_id": match_id,
-                    "result_status": "UNAVAILABLE",
+        league_id = str(match.get("league_id") or "").strip()
+        if not re.fullmatch(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*", league_id):
+            if league_ids_by_name is None:
+                league_ids_by_name = _espn_league_ids_by_name()
+            league_id = league_ids_by_name.get(
+                _normalized_match_name(match.get("league")),
+                "",
+            )
+
+        match_with_league_id = {**match, "league_id": league_id}
+        scoreboard_key = _scoreboard_group_key(match_with_league_id)
+        if not match_id or not league_id or scoreboard_key is None:
+            if (
+                match.get("home_score") is not None
+                and match.get("away_score") is not None
+            ):
+                continue
+            identity = _match_identity(match)
+            if not league_id:
+                backfill_updates[identity] = {
+                    "result_status": "AWAITING_RESULT",
                     "result_checked_at": checked_at,
-                    "result_sync_error": "Identifiant ESPN de compétition ou date indisponible.",
-                })
+                    "result_sync_error": "Compétition absente du catalogue ESPN.",
+                }
+                continue
+            if scoreboard_key is None:
+                backfill_updates[identity] = {
+                    "league_id": league_id,
+                    "result_status": "AWAITING_RESULT",
+                    "result_checked_at": checked_at,
+                    "result_sync_error": "Date de match invalide pour la recherche ESPN.",
+                }
+                continue
+
+            backfill_rows.append((identity, match, league_id, scoreboard_key[1]))
+            continue
+
+        if str(match.get("result_status") or "").upper() in _TERMINAL_RESULT_STATUSES:
             continue
         groups.setdefault(scoreboard_key, []).append(match)
 
+    backfill_keys = list(dict.fromkeys(
+        (league_id, match_date)
+        for _, _, league_id, match_date in backfill_rows
+    ))
+    selected_backfill_keys = backfill_keys[:_MAX_RESULT_SCOREBOARD_REQUESTS]
+    backfill_scoreboards: dict[
+        tuple[str, str],
+        tuple[list[dict[str, Any]], str | None],
+    ] = {}
+
+    def fetch_backfill_group(
+        key: tuple[str, str],
+    ) -> tuple[tuple[str, str], tuple[list[dict[str, Any]], str | None]]:
+        league_id, match_date = key
+        return key, _fetch_espn_scoreboard(league_id, match_date)
+
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        for key, scoreboard in executor.map(fetch_backfill_group, selected_backfill_keys):
+            backfill_scoreboards[key] = scoreboard
+
+    for identity, match, league_id, match_date in backfill_rows:
+        key = (league_id, match_date)
+        scoreboard = backfill_scoreboards.get(key)
+        if scoreboard is None:
+            continue
+        events, fetch_error = scoreboard
+        if fetch_error:
+            backfill_updates[identity] = {
+                "league_id": league_id,
+                "result_status": "AWAITING_RESULT",
+                "result_checked_at": checked_at,
+                "result_sync_error": f"Recherche ESPN impossible : {fetch_error}",
+            }
+            continue
+
+        resolved, resolution_error = _resolve_archived_match(
+            match,
+            league_id,
+            match_date,
+            checked_at,
+            events,
+        )
+        if resolved is not None:
+            backfill_updates[identity] = resolved
+        else:
+            backfill_updates[identity] = {
+                "league_id": league_id,
+                "result_status": "AWAITING_RESULT",
+                "result_checked_at": checked_at,
+                "result_sync_error": resolution_error,
+            }
+
     ordered_groups = sorted(groups.items(), key=lambda item: item[0][1])
-    selected_groups = ordered_groups[:_MAX_RESULT_SCOREBOARD_REQUESTS]
+    cached_groups = [
+        item for item in ordered_groups if item[0] in backfill_scoreboards
+    ]
+    uncached_groups = [
+        item for item in ordered_groups if item[0] not in backfill_scoreboards
+    ]
+    remaining_requests = max(
+        0,
+        _MAX_RESULT_SCOREBOARD_REQUESTS - len(backfill_scoreboards),
+    )
+    selected_groups = cached_groups + uncached_groups[:remaining_requests]
 
     def fetch_group(
         item: tuple[tuple[str, str], list[dict[str, Any]]],
     ) -> list[dict[str, Any]]:
         (league_id, match_date), matches = item
-        url = (
-            "https://site.api.espn.com/apis/site/v2/sports/soccer/"
-            f"{league_id}/scoreboard"
-        )
+        scoreboard = backfill_scoreboards.get((league_id, match_date))
+        if scoreboard is None:
+            scoreboard = _fetch_espn_scoreboard(league_id, match_date)
+        events, fetch_error = scoreboard
+        if fetch_error:
+            return [
+                {
+                    "match_id": str(match["match_id"]),
+                    "result_checked_at": checked_at,
+                    "result_sync_error": fetch_error,
+                }
+                for match in matches
+            ]
+
         try:
-            response = requests.get(
-                url,
-                params={"dates": match_date.replace("-", ""), "limit": 100},
-                timeout=10,
-            )
-            response.raise_for_status()
-            scoreboard = response.json()
             events_by_id = {
                 str(event.get("id") or ""): event
-                for event in scoreboard.get("events") or []
+                for event in events
             }
             group_updates = []
             for match in matches:
@@ -307,12 +567,8 @@ def _sync_archived_match_results(
                     "result_sync_error": None,
                 })
             return group_updates
-        except (requests.RequestException, ValueError, TypeError) as exc:
-            logging.exception(
-                "Could not synchronize ESPN results for %s on %s",
-                league_id,
-                match_date,
-            )
+        except (ValueError, TypeError, AttributeError) as exc:
+            logging.exception("Could not parse ESPN scoreboard for %s on %s", league_id, match_date)
             return [
                 {
                     "match_id": str(match["match_id"]),
@@ -327,15 +583,23 @@ def _sync_archived_match_results(
             updates.extend(group_updates)
 
     updates_by_id = {str(update["match_id"]): update for update in updates}
-    updated_history = [
-        {**match, **updates_by_id[str(match["match_id"])]}
-        if str(match.get("match_id") or "") in updates_by_id
-        else match
-        for match in history
-    ]
+    updated_history = []
+    for match in history:
+        identity = _match_identity(match)
+        backfill_update = backfill_updates.get(identity, {})
+        match_id = str(backfill_update.get("match_id") or match.get("match_id") or "")
+        updated_history.append({
+            **match,
+            **backfill_update,
+            **updates_by_id.get(match_id, {}),
+        })
     return updated_history, {
-        "checked": len(updates),
-        "failed": sum(bool(update.get("result_sync_error")) for update in updates),
+        "checked": len(updates) + len(backfill_updates),
+        "failed": sum(bool(update.get("result_sync_error")) for update in updates)
+        + sum(
+            bool(update.get("result_sync_error"))
+            for update in backfill_updates.values()
+        ),
         "completed": sum(
             str(match.get("result_status") or "").upper() == "FINAL"
             for match in updated_history

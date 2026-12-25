@@ -90,6 +90,134 @@ class WebApiTests(unittest.TestCase):
         self.assertEqual(competition["comparison_count"], 0)
         self.assertEqual(competition["minimum_history_matches"], 20)
 
+    def test_history_backfills_only_a_unique_exact_espn_fixture(self):
+        match_date = (date.today() - timedelta(days=1)).isoformat()
+        history = [{
+            "home_team": "FC Famalicao",
+            "away_team": "FC Porto",
+            "match_date": match_date,
+            "match_time": "20:45",
+            "league": "Primeira Liga",
+            "bet": "Original forecast",
+        }]
+
+        def event(event_id, home_name, away_name, home_score, away_score):
+            return {
+                "id": event_id,
+                "date": f"{match_date}T20:45:00Z",
+                "status": {
+                    "type": {
+                        "name": "STATUS_FULL_TIME",
+                        "completed": True,
+                    },
+                },
+                "competitions": [{
+                    "competitors": [
+                        {
+                            "homeAway": "home",
+                            "score": str(home_score),
+                            "team": {"id": "100", "displayName": home_name},
+                        },
+                        {
+                            "homeAway": "away",
+                            "score": str(away_score),
+                            "team": {"id": "200", "displayName": away_name},
+                        },
+                    ],
+                }],
+            }
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "events": [
+                        event("reversed", "FC Porto", "FC Famalicão", 4, 3),
+                        event("exact", "FC Famalicão", "FC Porto", 3, 4),
+                    ],
+                }
+
+        with patch.object(api.requests, "get", return_value=FakeResponse()) as get:
+            updated, sync = api._sync_archived_match_results(history)
+
+        self.assertEqual(get.call_count, 1)
+        self.assertEqual(updated[0]["match_id"], "exact")
+        self.assertEqual(updated[0]["league_id"], "por.1")
+        self.assertEqual(updated[0]["home_team_id"], "100")
+        self.assertEqual(updated[0]["away_team_id"], "200")
+        self.assertEqual(updated[0]["home_score"], 3)
+        self.assertEqual(updated[0]["away_score"], 4)
+        self.assertEqual(updated[0]["bet"], "Original forecast")
+        self.assertEqual(sync["completed"], 1)
+        self.assertEqual(sync["failed"], 0)
+
+    def test_history_does_not_backfill_ambiguous_espn_fixtures(self):
+        match_date = (date.today() - timedelta(days=1)).isoformat()
+        history = [{
+            "home_team": "Sporting CP",
+            "away_team": "Estoril",
+            "match_date": match_date,
+            "league": "Primeira Liga",
+        }]
+        event = {
+            "date": f"{match_date}T20:45:00Z",
+            "status": {"type": {"name": "STATUS_FULL_TIME", "completed": True}},
+            "competitions": [{
+                "competitors": [
+                    {"homeAway": "home", "score": "3", "team": {"displayName": "Sporting CP"}},
+                    {"homeAway": "away", "score": "1", "team": {"displayName": "Estoril"}},
+                ],
+            }],
+        }
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"events": [{**event, "id": "candidate-1"}, {**event, "id": "candidate-2"}]}
+
+        with patch.object(api.requests, "get", return_value=FakeResponse()):
+            updated, sync = api._sync_archived_match_results(history)
+
+        self.assertIsNone(updated[0].get("match_id"))
+        self.assertIsNone(updated[0].get("home_score"))
+        self.assertEqual(updated[0]["result_status"], "AWAITING_RESULT")
+        self.assertIn("Plusieurs matchs", updated[0]["result_sync_error"])
+        self.assertEqual(sync["failed"], 1)
+
+    def test_read_match_file_keeps_numeric_espn_ids_as_strings_with_legacy_blanks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            matches_path = Path(directory) / "matches.csv"
+            matches_path.write_text(
+                "match_id,home_team_id\n401885362,100\n,\n",
+                encoding="utf-8",
+            )
+
+            matches = api._read_match_file(matches_path)
+
+        self.assertEqual(matches[0]["match_id"], "401885362")
+        self.assertEqual(matches[0]["home_team_id"], "100")
+        self.assertIsNone(matches[1]["match_id"])
+
+    def test_read_match_file_decodes_saved_data_coverage(self):
+        coverage = {
+            "home_team": {"recent_matches": 5},
+            "away_team": {"recent_matches": 4},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            matches_path = Path(directory) / "matches.csv"
+            with matches_path.open("w", newline="", encoding="utf-8") as csv_file:
+                writer = csv.DictWriter(csv_file, fieldnames=["data_coverage"])
+                writer.writeheader()
+                writer.writerow({"data_coverage": str(coverage)})
+
+            matches = api._read_match_file(matches_path)
+
+        self.assertEqual(matches[0]["data_coverage"], coverage)
+
     def test_competition_baseline_uses_only_prior_archive_results(self):
         history = []
         for index in range(20):

@@ -2391,6 +2391,12 @@ function MatchCard({ match, index, archived = false }: {
               <span className="model-tag">POISSON + ML</span>
             )}
             {archived && <span className="archive-tag">PRONOSTIC ARCHIVÉ</span>}
+            {archived && match.result_status === 'POSTPONED' && (
+              <span className="archive-tag result-status-tag">REPORTÉ</span>
+            )}
+            {archived && match.result_status === 'CANCELLED' && (
+              <span className="archive-tag result-status-tag">ANNULÉ</span>
+            )}
             {match.confederation && (
               <span
                 className="federation-tag"
