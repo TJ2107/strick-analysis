@@ -1615,6 +1615,19 @@
   border-color: rgba(118, 227, 202, 0.25);
 }
 
+.match-card--prediction-won {
+  border-color: rgba(76, 151, 91, 0.58);
+  background: linear-gradient(112deg, rgba(13, 44, 24, 0.98), rgba(12, 34, 21, 0.96));
+}
+
+.match-card--prediction-won:hover {
+  border-color: rgba(111, 191, 124, 0.82);
+}
+
+.match-card--prediction-won .match-insights {
+  background: rgba(5, 27, 13, 0.34);
+}
+
 .match-main {
   padding: 15px 19px 13px;
 }
@@ -1925,6 +1938,12 @@
   color: #eeb76d;
 }
 
+.prediction-hit-tag {
+  border-color: rgba(103, 183, 116, 0.44);
+  background: rgba(42, 100, 52, 0.22);
+  color: #a9e2af;
+}
+
 .match-date {
   flex: 0 0 auto;
   color: #84918e;
@@ -1940,6 +1959,7 @@
 }
 
 .team {
+  flex: 1 1 0;
   display: grid;
   min-width: 0;
   grid-template-columns: 35px minmax(0, auto);
@@ -1961,6 +1981,14 @@
   font-family: var(--display);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+.team-badge img {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  object-fit: contain;
 }
 
 .team strong {
@@ -1987,9 +2015,29 @@
 }
 
 .versus.final-score {
-  color: #d6efdf;
-  font-size: 0.8100rem;
-  font-weight: 600;
+  display: flex;
+  min-width: 68px;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 7px;
+  border: 1px solid rgba(164, 207, 171, 0.28);
+  border-radius: 6px;
+  background: rgba(7, 27, 14, 0.52);
+  color: #bad5be;
+}
+
+.versus.final-score small {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}
+
+.versus.final-score strong {
+  color: #e1f2e3;
+  font-size: 1.2rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .recommendation {
@@ -2049,14 +2097,14 @@
 
 .analysis-coverage {
   display: grid;
-  gap: 4px;
-  padding: 8px 9px;
+  gap: 3px;
+  padding: 6px 8px;
   border: 1px solid rgba(133, 163, 151, 0.12);
   border-radius: 5px;
   color: #82928c;
   font-family: var(--mono);
   font-size: 0.75rem;
-  line-height: 1.5;
+  line-height: 1.35;
 }
 
 .analysis-coverage-title {
@@ -2636,6 +2684,18 @@
   }
 }
 
+@media (max-width: 1024px) {
+  .match-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .match-insights {
+    gap: 12px;
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+}
+
 @media (max-width: 880px) {
   .sidebar {
     width: 64px;
@@ -2680,16 +2740,6 @@
 
   .main-content {
     margin-left: 64px;
-  }
-
-  .match-card {
-    grid-template-columns: 1fr;
-  }
-
-  .match-insights {
-    gap: 12px;
-    border-top: 1px solid var(--border);
-    border-left: 0;
   }
 
   .confidence {

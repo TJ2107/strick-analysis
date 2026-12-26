@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth'
 import { getLocalDateKey, matchesDate, matchesPeriod, type MatchPeriod } from './match-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
+import { isWinningRecommendation } from './match-result'
 import { createAnalysisWorkbook, type AnalysisExportMatch } from './analysis-export'
 import {
   createAnalysisCardFiles,
@@ -20,6 +21,8 @@ interface Match {
   match_id?: string
   home_team: string
   away_team: string
+  home_team_id?: string
+  away_team_id?: string
   match_date: string
   match_time: string
   kickoff_utc?: string
@@ -618,6 +621,19 @@ function coverageDate(value?: string | null) {
     : date.toLocaleDateString('fr-FR', { timeZone: 'UTC' })
 }
 
+function compactCoverageDate(value?: string | null) {
+  if (!value) return '—'
+  const date = new Date(`${value.slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString('fr-FR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: '2-digit',
+        timeZone: 'UTC',
+      })
+}
+
 function goalAverage(value: number | null | undefined) {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—'
   return value.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
@@ -650,6 +666,27 @@ function formOutcomes(form?: string) {
     ...outcomes[result],
     key: `${result}-${index}`,
   }))
+}
+
+function TeamBadge({ name, teamId }: { name: string; teamId?: string }) {
+  const [logoFailed, setLogoFailed] = useState(false)
+  const logoUrl = teamId && /^\d+$/.test(teamId)
+    ? `https://a.espncdn.com/i/teamlogos/soccer/500/${teamId}.png`
+    : null
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join('')
+
+  return (
+    <span className="team-badge" aria-hidden="true">
+      {logoUrl && !logoFailed
+        ? <img src={logoUrl} alt="" loading="lazy" onError={() => setLogoFailed(true)} />
+        : initials}
+    </span>
+  )
 }
 
 function kickoff(match: Match) {
@@ -2303,6 +2340,7 @@ function MatchCard({ match, index, archived = false }: {
   const confidence = Math.min(10, Math.max(0, Number(match.confidence) || 0))
   const confidenceTone = confidence >= 7 ? 'high' : confidence >= 5 ? 'medium' : 'low'
   const shareableFinalScore = archived && hasSynchronizedFinalScore(match)
+  const predictionWon = archived && isWinningRecommendation(match)
   const dataCoverage = match.data_coverage
   const recentGoalStats = match.recent_goal_stats
   const homeForm = formOutcomes(match.home_form)
@@ -2312,13 +2350,6 @@ function MatchCard({ match, index, archived = false }: {
     /^unknown venue$/i.test(venueName) ? '' : venueName,
     [match.venue_city, match.venue_country].filter(Boolean).join(', '),
   ].filter(Boolean).join(' · ')
-  const initials = (name: string) =>
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join('')
 
   async function shareFinalScore() {
     if (!shareableFinalScore) return
@@ -2414,7 +2445,10 @@ function MatchCard({ match, index, archived = false }: {
   }
 
   return (
-    <article className="match-card" style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}>
+    <article
+      className={`match-card${predictionWon ? ' match-card--prediction-won' : ''}`}
+      style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+    >
       <div className="match-main">
         <div className="match-meta">
           <div className="match-league">
@@ -2423,6 +2457,7 @@ function MatchCard({ match, index, archived = false }: {
               <span className="model-tag">POISSON + ML</span>
             )}
             {archived && <span className="archive-tag">PRONOSTIC ARCHIVÉ</span>}
+            {predictionWon && <span className="archive-tag prediction-hit-tag">PARI RÉUSSI</span>}
             {archived && match.result_status === 'POSTPONED' && (
               <span className="archive-tag result-status-tag">REPORTÉ</span>
             )}
@@ -2442,20 +2477,27 @@ function MatchCard({ match, index, archived = false }: {
         </div>
         <div className="teams">
           <div className="team">
-            <span className="team-badge">{initials(match.home_team)}</span>
+            <TeamBadge name={match.home_team} teamId={match.home_team_id} />
             <strong>{match.home_team}</strong>
             <span className="home-label">DOMICILE</span>
           </div>
           <span
             className={`versus${shareableFinalScore ? ' final-score' : ''}`}
-            aria-label={shareableFinalScore ? 'Score final' : undefined}
+            aria-label={shareableFinalScore
+              ? `Score final : ${Number(match.home_score)} à ${Number(match.away_score)}`
+              : undefined}
           >
             {shareableFinalScore
-              ? `${match.home_score} – ${match.away_score}`
+              ? (
+                <>
+                  <small>SCORE FINAL</small>
+                  <strong>{Number(match.home_score)} – {Number(match.away_score)}</strong>
+                </>
+              )
               : 'VS'}
           </span>
           <div className="team team-away">
-            <span className="team-badge">{initials(match.away_team)}</span>
+            <TeamBadge name={match.away_team} teamId={match.away_team_id} />
             <strong>{match.away_team}</strong>
             <span className="home-label">EXTÉRIEUR</span>
           </div>
@@ -2465,10 +2507,14 @@ function MatchCard({ match, index, archived = false }: {
             <span>CONTEXTE ESPN</span>
             <small>
               {homeForm.length || awayForm.length
-                ? 'Forme disponible'
-                : venueLocation
-                  ? 'Lieu disponible'
-                  : 'Données limitées'}
+                ? recentGoalStats
+                  ? 'Forme + buts récents'
+                  : 'Forme disponible'
+                : recentGoalStats
+                  ? 'Buts récents'
+                  : venueLocation
+                    ? 'Lieu disponible'
+                    : 'Données limitées'}
             </small>
           </summary>
           <div className="match-context-content">
@@ -2502,6 +2548,71 @@ function MatchCard({ match, index, archived = false }: {
                     </span>
                   ))}
                 </div>
+              </div>
+            )}
+            {recentGoalStats && (
+              <div className="recent-goal-stats">
+                <span className="recent-goal-stats-title">
+                  {recentGoalStats.window} DERNIERS MATCHS · TOUTES COMPÉTITIONS
+                </span>
+                <span className="recent-goal-stats-legend">Moy./match : marqués / encaissés · m = matchs</span>
+                <div className="recent-goal-team">
+                  <strong>{match.home_team}</strong>
+                  <span>
+                    {goalVenueSummary('Dom.', recentGoalStats.home_team?.home)}
+                    {' · '}
+                    {goalVenueSummary('Ext.', recentGoalStats.home_team?.away)}
+                  </span>
+                </div>
+                <div className="recent-goal-team">
+                  <strong>{match.away_team}</strong>
+                  <span>
+                    {goalVenueSummary('Dom.', recentGoalStats.away_team?.home)}
+                    {' · '}
+                    {goalVenueSummary('Ext.', recentGoalStats.away_team?.away)}
+                  </span>
+                </div>
+                <span className="recent-goal-stats-note">
+                  Indicateur de contexte, sans impact sur les probabilités.
+                </span>
+              </div>
+            )}
+            {dataCoverage && (
+              <div className="analysis-coverage">
+                <span className="analysis-coverage-title">COUVERTURE ESPN</span>
+                <span>
+                  Dom. {dataCoverage.home_team.recent_matches}/{dataCoverage.home_team.window}
+                  {' · dom. '}
+                  {dataCoverage.home_team.venue_matches}/{dataCoverage.home_team.venue_window}
+                  {' · stats compl. '}
+                  {dataCoverage.home_team.detailed_stats_matches}/{dataCoverage.home_team.window}
+                  {' · dispo '}
+                  {dataCoverage.home_team.available_stats_matches}/{dataCoverage.home_team.window}
+                  {' · '}
+                  {compactCoverageDate(dataCoverage.home_team.data_through ?? dataCoverage.data_through)}
+                </span>
+                <span>
+                  Ext. {dataCoverage.away_team.recent_matches}/{dataCoverage.away_team.window}
+                  {' · ext. '}
+                  {dataCoverage.away_team.venue_matches}/{dataCoverage.away_team.venue_window}
+                  {' · stats compl. '}
+                  {dataCoverage.away_team.detailed_stats_matches}/{dataCoverage.away_team.window}
+                  {' · dispo '}
+                  {dataCoverage.away_team.available_stats_matches}/{dataCoverage.away_team.window}
+                  {' · '}
+                  {compactCoverageDate(dataCoverage.away_team.data_through ?? dataCoverage.data_through)}
+                </span>
+                {dataCoverage.used_fallback && (
+                  <span className="coverage-warning">
+                    Moyennes de ligue/globales utilisées faute d’historique ESPN exploitable.
+                  </span>
+                )}
+                {(dataCoverage.home_team.detailed_stats_matches < dataCoverage.home_team.recent_matches ||
+                  dataCoverage.away_team.detailed_stats_matches < dataCoverage.away_team.recent_matches) && (
+                  <span className="coverage-warning">
+                    Couverture statistique partielle : certains indicateurs utilisent des valeurs disponibles ou des moyennes de référence.
+                  </span>
+                )}
               </div>
             )}
             {venueLocation && <span className="match-context-venue">Stade · {venueLocation}</span>}
@@ -2701,71 +2812,6 @@ function MatchCard({ match, index, archived = false }: {
           <div className="model-summary">
             <span>BUTS ATTENDUS</span>
             <strong>{match.expected_home_goals?.toFixed(2)} – {match.expected_away_goals?.toFixed(2)}</strong>
-          </div>
-        )}
-        {recentGoalStats && (
-          <div className="recent-goal-stats">
-            <span className="recent-goal-stats-title">
-              {recentGoalStats.window} DERNIERS MATCHS · TOUTES COMPÉTITIONS
-            </span>
-            <span className="recent-goal-stats-legend">Moy./match : marqués / encaissés · m = matchs</span>
-            <div className="recent-goal-team">
-              <strong>{match.home_team}</strong>
-              <span>
-                {goalVenueSummary('Dom.', recentGoalStats.home_team?.home)}
-                {' · '}
-                {goalVenueSummary('Ext.', recentGoalStats.home_team?.away)}
-              </span>
-            </div>
-            <div className="recent-goal-team">
-              <strong>{match.away_team}</strong>
-              <span>
-                {goalVenueSummary('Dom.', recentGoalStats.away_team?.home)}
-                {' · '}
-                {goalVenueSummary('Ext.', recentGoalStats.away_team?.away)}
-              </span>
-            </div>
-            <span className="recent-goal-stats-note">Indicateur de contexte, sans impact sur les probabilités.</span>
-          </div>
-        )}
-        {dataCoverage && (
-          <div className="analysis-coverage">
-            <span className="analysis-coverage-title">COUVERTURE DES DONNÉES ESPN</span>
-            <span>
-              Dom. {dataCoverage.home_team.recent_matches}/{dataCoverage.home_team.window}
-              {' · domicile '}
-              {dataCoverage.home_team.venue_matches}/{dataCoverage.home_team.venue_window}
-              {' · stats complètes '}
-              {dataCoverage.home_team.detailed_stats_matches}/{dataCoverage.home_team.window}
-              {' (stats présentes '}
-              {dataCoverage.home_team.available_stats_matches}/{dataCoverage.home_team.window}
-              {')'}
-              {' · au '}
-              {coverageDate(dataCoverage.home_team.data_through ?? dataCoverage.data_through)}
-            </span>
-            <span>
-              Ext. {dataCoverage.away_team.recent_matches}/{dataCoverage.away_team.window}
-              {' · extérieur '}
-              {dataCoverage.away_team.venue_matches}/{dataCoverage.away_team.venue_window}
-              {' · stats complètes '}
-              {dataCoverage.away_team.detailed_stats_matches}/{dataCoverage.away_team.window}
-              {' (stats présentes '}
-              {dataCoverage.away_team.available_stats_matches}/{dataCoverage.away_team.window}
-              {')'}
-              {' · au '}
-              {coverageDate(dataCoverage.away_team.data_through ?? dataCoverage.data_through)}
-            </span>
-            {dataCoverage.used_fallback && (
-              <span className="coverage-warning">
-                Moyennes de ligue/globales utilisées faute d’historique ESPN exploitable.
-              </span>
-            )}
-            {(dataCoverage.home_team.detailed_stats_matches < dataCoverage.home_team.recent_matches ||
-              dataCoverage.away_team.detailed_stats_matches < dataCoverage.away_team.recent_matches) && (
-              <span className="coverage-warning">
-                Couverture statistique partielle : certains indicateurs utilisent des valeurs disponibles ou des moyennes de référence.
-              </span>
-            )}
           </div>
         )}
         <div className="confidence">
