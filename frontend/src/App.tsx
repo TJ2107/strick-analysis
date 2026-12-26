@@ -2619,9 +2619,6 @@ function MatchCard({ match, index, archived = false }: {
             {!homeForm.length && !awayForm.length && !venueLocation && (
               <span className="context-limitation">Aucune forme ou information de stade disponible pour ce match.</span>
             )}
-            <span className="context-limitation">
-              Compositions, absences, repos, déplacements détaillés et météo ne sont pas fournis par le flux ESPN utilisé.
-            </span>
           </div>
         </details>
         {match.match_id && /^\d+$/.test(match.match_id) && (
