@@ -68,6 +68,8 @@ class EspnModelTests(unittest.TestCase):
         self.assertEqual(set(model["blend_weights"]), {"home", "away"})
         self.assertTrue(model["forests"]["home"])
         self.assertTrue(model["forests"]["away"])
+        self.assertEqual(model["team_window"], TEAM_WINDOW)
+        self.assertIn("recent_goal_stats", next(iter(model["teams"].values())))
 
     def test_default_training_seasons_include_the_current_utc_season(self):
         current_year = datetime.now(timezone.utc).year
@@ -180,6 +182,35 @@ class EspnModelTests(unittest.TestCase):
         self.assertEqual(len(state["teams"]["team"]["away_stats"]), 10)
         self.assertEqual(state["teams"]["team"]["data_through"], "2023-08-11")
 
+    def test_recent_goal_stats_split_the_latest_ten_matches_by_venue(self):
+        matches = []
+        for index in range(1, 12):
+            kickoff = f"2023-08-{index:02d}T12:00:00+00:00"
+            if index == 1:
+                matches.append(_match("old", kickoff, "team", "old-opponent", 9, 0))
+            elif index % 2:
+                matches.append(_match(f"match-{index}", kickoff, "team", f"opponent-{index}", 2, 1))
+            else:
+                matches.append(_match(f"match-{index}", kickoff, f"opponent-{index}", "team", 3, 1))
+
+        _, state = build_training_data(matches)
+        goal_stats = state["teams"]["team"]["recent_goal_stats"]
+
+        self.assertEqual(goal_stats["home"], {
+            "matches": 5,
+            "goals_for": 10,
+            "goals_against": 5,
+            "goals_for_per_match": 2.0,
+            "goals_against_per_match": 1.0,
+        })
+        self.assertEqual(goal_stats["away"], {
+            "matches": 5,
+            "goals_for": 5,
+            "goals_against": 15,
+            "goals_for_per_match": 1.0,
+            "goals_against_per_match": 3.0,
+        })
+
     def test_training_only_uses_the_selected_espn_season_years(self):
         matches = [
             _match("warmup", "2022-08-01T12:00:00+00:00", "1", "2", 2, 0, 2022),
@@ -208,6 +239,47 @@ class EspnModelTests(unittest.TestCase):
         home, away = _poisson_baseline(features)
         self.assertAlmostEqual(home, 1.6)
         self.assertAlmostEqual(away, 1.5)
+
+    def test_inference_poisson_baseline_uses_dynamic_feature_offsets(self):
+        leaf_tree = {
+            "left": [-1],
+            "right": [-1],
+            "feature": [-2],
+            "threshold": [-2.0],
+            "value": [2.5],
+        }
+        model = {
+            "version": "espn-hybrid-test",
+            "features": ["feature"] * 22,
+            "blend_weights": {"home": 0.0, "away": 0.0},
+            "global_baseline": {"home": 1.45, "away": 1.15},
+            "leagues": {"eng.1": {"home": 1.5, "away": 1.0}},
+            "teams": {
+                "home": {
+                    "home_stats": [2.0, 1.0, 52.0, 5.0, 12.0, 3.0, 10.0, 1.8, 0.9, 1500.0],
+                    "matches": 5,
+                    "home_matches": 5,
+                },
+                "away": {
+                    "away_stats": [1.5, 0.5, 48.0, 4.0, 10.0, 2.0, 12.0, 1.2, 0.7, 1500.0],
+                    "matches": 5,
+                    "away_matches": 5,
+                },
+            },
+            "forests": {"home": [leaf_tree], "away": [leaf_tree]},
+        }
+        fixture = {
+            "home_team_id": "home",
+            "away_team_id": "away",
+            "league_id": "eng.1",
+            "match_date": "2026-12-22",
+            "match_time": "18:30",
+        }
+
+        result = analyze_espn_fixture(fixture, model)
+
+        self.assertAlmostEqual(result["expected_home_goals"], 2.0 * 0.5 / 1.5, places=2)
+        self.assertAlmostEqual(result["expected_away_goals"], 1.5 * 1.0 / 1.0, places=2)
 
     def test_blend_weights_are_calibrated_on_market_probabilities(self):
         targets = np.asarray([[0, 0], [1, 0], [0, 1], [2, 1], [1, 1], [3, 0]])
@@ -245,11 +317,31 @@ class EspnModelTests(unittest.TestCase):
         }
         model = {
             "version": "espn-hybrid-test",
+            "team_window": 10,
             "blend_weights": {"home": 0.65, "away": 0.65},
             "global_baseline": {"home": 1.45, "away": 1.15},
             "leagues": {"eng.1": {"home": 1.5, "away": 1.1}},
             "teams": {
-                "101": {"stats": [1.8, 1.0, 52.0, 5.0, 12.0, 10.0], "matches": 5},
+                "101": {
+                    "stats": [1.8, 1.0, 52.0, 5.0, 12.0, 10.0],
+                    "matches": 5,
+                    "recent_goal_stats": {
+                        "home": {
+                            "matches": 3,
+                            "goals_for": 5,
+                            "goals_against": 2,
+                            "goals_for_per_match": 1.67,
+                            "goals_against_per_match": 0.67,
+                        },
+                        "away": {
+                            "matches": 2,
+                            "goals_for": 1,
+                            "goals_against": 3,
+                            "goals_for_per_match": 0.5,
+                            "goals_against_per_match": 1.5,
+                        },
+                    },
+                },
                 "202": {"stats": [1.2, 1.4, 48.0, 4.0, 11.0, 13.0], "matches": 5},
             },
             "forests": {"home": [leaf_tree], "away": [leaf_tree]},
@@ -263,9 +355,32 @@ class EspnModelTests(unittest.TestCase):
         }
 
         result = analyze_espn_fixture(fixture, model)
+        model_without_display_stats = {
+            **model,
+            "teams": {
+                team_id: {
+                    key: value
+                    for key, value in team.items()
+                    if key != "recent_goal_stats"
+                }
+                for team_id, team in model["teams"].items()
+            },
+        }
+        baseline = analyze_espn_fixture(fixture, model_without_display_stats)
 
         self.assertEqual(result["analysis_status"], "ESPN_HYBRID_ML_POISSON")
         self.assertEqual(result["model_version"], "espn-hybrid-test")
+        self.assertEqual(result["recent_goal_stats"]["window"], 10)
+        self.assertEqual(result["recent_goal_stats"]["scope"], "all_competitions")
+        self.assertEqual(
+            result["recent_goal_stats"]["home_team"],
+            model["teams"]["101"]["recent_goal_stats"],
+        )
+        self.assertEqual(result["expected_home_goals"], baseline["expected_home_goals"])
+        self.assertEqual(result["expected_away_goals"], baseline["expected_away_goals"])
+        self.assertEqual(result["prob_over_2_5"], baseline["prob_over_2_5"])
+        self.assertEqual(result["prob_under_2_5"], baseline["prob_under_2_5"])
+        self.assertEqual(result["prob_btts"], baseline["prob_btts"])
         self.assertGreater(result["expected_home_goals"], 0)
         self.assertGreater(result["expected_away_goals"], 0)
         self.assertAlmostEqual(

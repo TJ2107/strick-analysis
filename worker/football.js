@@ -72,6 +72,10 @@ function clamp(value, minimum, maximum) {
   return Math.min(maximum, Math.max(minimum, value));
 }
 
+function teamRecentGoalStats(teamId, model) {
+  return model.teams[String(teamId ?? "")]?.recent_goal_stats ?? null;
+}
+
 function parseKickoff(match) {
   if (match.kickoff_utc) {
     const timestamp = Date.parse(match.kickoff_utc);
@@ -655,13 +659,16 @@ export function analyzeFixture(match, model = TRAINED_MODEL) {
     league.home ?? model.global_baseline.home,
     league.away ?? model.global_baseline.away,
   ];
+  const awayOffset = Math.floor((features.length - 2) / 2);
+  const leagueHomeGoals = Math.max(features[features.length - 2], 0.2);
+  const leagueAwayGoals = Math.max(features[features.length - 1], 0.2);
   const poissonHomeGoals = clamp(
-    features[0] * features[7] / Math.max(features[12], 0.2),
+    features[0] * features[awayOffset + 1] / leagueHomeGoals,
     0.2,
     4.5,
   );
   const poissonAwayGoals = clamp(
-    features[6] * features[1] / Math.max(features[13], 0.2),
+    features[awayOffset] * features[1] / leagueAwayGoals,
     0.2,
     4.5,
   );
@@ -743,6 +750,12 @@ export function analyzeFixture(match, model = TRAINED_MODEL) {
     }),
     time_factor: timeFactor,
     analysis_status: "ESPN_HYBRID_ML_POISSON",
+    recent_goal_stats: {
+      window: model.team_window ?? 10,
+      scope: "all_competitions",
+      home_team: teamRecentGoalStats(match.home_team_id, model),
+      away_team: teamRecentGoalStats(match.away_team_id, model),
+    },
     data_coverage: {
       data_through: model.data_through ?? null,
       home_team: homeCoverage,

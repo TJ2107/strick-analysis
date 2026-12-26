@@ -317,6 +317,9 @@ ajoute les buts marqués/encaissés dans les cinq derniers matchs joués au mêm
 lieu (domicile ou extérieur) et une note Elo actualisée avant chaque rencontre
 pour tenir compte du niveau des adversaires. Les tirs assistés ESPN servent
 d'indicateur complémentaire de création d'occasions.
+La référence Poisson d'inférence utilise l'attaque récente du domicile contre
+la défense récente de l'extérieur (et inversement), normalisées par les moyennes
+de buts domicile/extérieur de la compétition, comme lors de l'entraînement.
 
 Pour collecter les scores ESPN, entraîner le modèle et régénérer son module
 embarqué dans le Worker :
@@ -374,6 +377,11 @@ les statistiques détaillées manquantes sont remplacées par leurs moyennes de
 référence. ESPN ne fournit pas de xG dans les statistiques de match présentes dans
 les archives collectées; les buts attendus affichés sont les prévisions du
 modèle, pas des xG ESPN.
+L'analyse affiche aussi, à titre informatif et sans modifier les probabilités,
+les buts marqués et encaissés à domicile et à l'extérieur parmi les dix derniers
+matchs ESPN terminés de chaque équipe, toutes compétitions collectées confondues.
+Les totaux sont accompagnés de leur moyenne par match et du nombre de rencontres
+disponibles dans chaque lieu.
 Les probabilités sont des estimations statistiques, pas des garanties de
 résultat.
 

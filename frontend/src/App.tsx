@@ -46,7 +46,28 @@ interface Match {
   venue_name?: string
   venue_city?: string
   venue_country?: string
+  recent_goal_stats?: MatchRecentGoalStats
   data_coverage?: MatchDataCoverage
+}
+
+interface GoalVenueStats {
+  matches: number
+  goals_for: number
+  goals_against: number
+  goals_for_per_match: number | null
+  goals_against_per_match: number | null
+}
+
+interface TeamRecentGoalStats {
+  home: GoalVenueStats
+  away: GoalVenueStats
+}
+
+interface MatchRecentGoalStats {
+  window: number
+  scope: string
+  home_team: TeamRecentGoalStats | null
+  away_team: TeamRecentGoalStats | null
 }
 
 interface TeamDataCoverage {
@@ -595,6 +616,16 @@ function coverageDate(value?: string | null) {
   return Number.isNaN(date.getTime())
     ? 'date inconnue'
     : date.toLocaleDateString('fr-FR', { timeZone: 'UTC' })
+}
+
+function goalAverage(value: number | null | undefined) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—'
+  return value.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+}
+
+function goalVenueSummary(label: string, stats: GoalVenueStats | undefined) {
+  if (!stats || stats.matches === 0) return `${label} —`
+  return `${label} ${stats.matches}m ${goalAverage(stats.goals_for_per_match)}/${goalAverage(stats.goals_against_per_match)}`
 }
 
 function trainingDate(value: string | null) {
@@ -2273,6 +2304,7 @@ function MatchCard({ match, index, archived = false }: {
   const confidenceTone = confidence >= 7 ? 'high' : confidence >= 5 ? 'medium' : 'low'
   const shareableFinalScore = archived && hasSynchronizedFinalScore(match)
   const dataCoverage = match.data_coverage
+  const recentGoalStats = match.recent_goal_stats
   const homeForm = formOutcomes(match.home_form)
   const awayForm = formOutcomes(match.away_form)
   const venueName = String(match.venue_name ?? match.venue ?? '').trim()
@@ -2669,6 +2701,31 @@ function MatchCard({ match, index, archived = false }: {
           <div className="model-summary">
             <span>BUTS ATTENDUS</span>
             <strong>{match.expected_home_goals?.toFixed(2)} – {match.expected_away_goals?.toFixed(2)}</strong>
+          </div>
+        )}
+        {recentGoalStats && (
+          <div className="recent-goal-stats">
+            <span className="recent-goal-stats-title">
+              {recentGoalStats.window} DERNIERS MATCHS · TOUTES COMPÉTITIONS
+            </span>
+            <span className="recent-goal-stats-legend">Moy./match : marqués / encaissés · m = matchs</span>
+            <div className="recent-goal-team">
+              <strong>{match.home_team}</strong>
+              <span>
+                {goalVenueSummary('Dom.', recentGoalStats.home_team?.home)}
+                {' · '}
+                {goalVenueSummary('Ext.', recentGoalStats.home_team?.away)}
+              </span>
+            </div>
+            <div className="recent-goal-team">
+              <strong>{match.away_team}</strong>
+              <span>
+                {goalVenueSummary('Dom.', recentGoalStats.away_team?.home)}
+                {' · '}
+                {goalVenueSummary('Ext.', recentGoalStats.away_team?.away)}
+              </span>
+            </div>
+            <span className="recent-goal-stats-note">Indicateur de contexte, sans impact sur les probabilités.</span>
           </div>
         )}
         {dataCoverage && (

@@ -104,6 +104,14 @@ def _team_data_coverage(
     }
 
 
+def _team_recent_goal_stats(team_id: Any, model: dict[str, Any]) -> dict[str, Any] | None:
+    team = model.get("teams", {}).get(str(team_id or ""))
+    if not team:
+        return None
+    stats = team.get("recent_goal_stats")
+    return stats if isinstance(stats, dict) else None
+
+
 def _predict_forest(forest: list[dict[str, Any]], features: list[float]) -> float:
     predictions = []
     for tree in forest:
@@ -178,13 +186,16 @@ def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[s
         league.get("home", model["global_baseline"]["home"]),
         league.get("away", model["global_baseline"]["away"]),
     ]
+    away_offset = (len(features) - 2) // 2
+    league_home_goals = max(features[-2], 0.2)
+    league_away_goals = max(features[-1], 0.2)
     poisson_home = max(
         0.2,
-        min(4.5, features[0] * features[7] / max(features[12], 0.2)),
+        min(4.5, features[0] * features[away_offset + 1] / league_home_goals),
     )
     poisson_away = max(
         0.2,
-        min(4.5, features[6] * features[1] / max(features[13], 0.2)),
+        min(4.5, features[away_offset] * features[1] / league_away_goals),
     )
     expected_home = max(
         0.2,
@@ -266,6 +277,12 @@ def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[s
         "match_day": _localized_match_day(str(match["match_date"])),
         "time_factor": time_factor,
         "analysis_status": "ESPN_HYBRID_ML_POISSON",
+        "recent_goal_stats": {
+            "window": model.get("team_window", 10),
+            "scope": "all_competitions",
+            "home_team": _team_recent_goal_stats(match.get("home_team_id"), model),
+            "away_team": _team_recent_goal_stats(match.get("away_team_id"), model),
+        },
         "data_coverage": {
             "data_through": model.get("data_through"),
             "home_team": home_coverage,

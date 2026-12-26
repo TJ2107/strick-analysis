@@ -282,6 +282,25 @@ def _mean(values: list[float], fallback: float) -> float:
     return statistics.fmean(values) if values else fallback
 
 
+def _recent_goal_stats(history: deque[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    result = {}
+    for venue in ("home", "away"):
+        matches = [match for match in history if match.get("venue") == venue]
+        goals_for = sum(int(match["goals_for"]) for match in matches)
+        goals_against = sum(int(match["goals_against"]) for match in matches)
+        match_count = len(matches)
+        result[venue] = {
+            "matches": match_count,
+            "goals_for": goals_for,
+            "goals_against": goals_against,
+            "goals_for_per_match": round(goals_for / match_count, 2) if match_count else None,
+            "goals_against_per_match": (
+                round(goals_against / match_count, 2) if match_count else None
+            ),
+        }
+    return result
+
+
 def _team_features(
     history: deque[dict[str, Any]],
     venue: str,
@@ -462,6 +481,7 @@ def build_training_data(
             "matches": len(history),
             "home_matches": sum(match["venue"] == "home" for match in history),
             "away_matches": sum(match["venue"] == "away" for match in history),
+            "recent_goal_stats": _recent_goal_stats(history),
             "stats_matches": sum(
                 any(
                     match.get(field) is not None
@@ -833,6 +853,7 @@ def train_and_export(
         "training_seasons": list(training_seasons),
         "training_matches": len(rows),
         "data_through": max(match["kickoff"] for match in matches)[:10],
+        "team_window": TEAM_WINDOW,
         "features": list(FEATURE_NAMES),
         "validation": validation,
         "blend_weights": blend_weights,

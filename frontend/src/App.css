@@ -2065,6 +2065,45 @@
   letter-spacing: 0.06em;
 }
 
+.recent-goal-stats {
+  display: grid;
+  gap: 7px;
+  padding: 8px 9px;
+  border: 1px solid rgba(133, 163, 151, 0.12);
+  border-radius: 5px;
+  color: #82928c;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.recent-goal-stats-title {
+  color: #a7b9b1;
+  letter-spacing: 0.06em;
+}
+
+.recent-goal-team {
+  display: grid;
+  gap: 2px;
+}
+
+.recent-goal-team strong {
+  color: #c0d4cc;
+  font-family: var(--display);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.recent-goal-stats-legend {
+  color: #71817c;
+  font-size: 0.75rem;
+}
+
+.recent-goal-stats-note {
+  color: #71817c;
+  font-size: 0.75rem;
+}
+
 .coverage-warning {
   color: #d3b97f;
 }

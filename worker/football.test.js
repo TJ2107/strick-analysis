@@ -352,6 +352,46 @@ test("produces bounded probabilities from the trained Poisson and ML model", () 
   );
 });
 
+test("uses away defence and league goal rates in the inference Poisson baseline", () => {
+  const leafTree = {
+    left: [-1],
+    right: [-1],
+    feature: [-2],
+    threshold: [-2],
+    value: [2.5],
+  };
+  const model = {
+    version: "espn-hybrid-test",
+    features: Array(22).fill("feature"),
+    blend_weights: { home: 0, away: 0 },
+    global_baseline: { home: 1.45, away: 1.15 },
+    leagues: { "eng.1": { home: 1.5, away: 1.0 } },
+    teams: {
+      home: {
+        home_stats: [2.0, 1.0, 52.0, 5.0, 12.0, 3.0, 10.0, 1.8, 0.9, 1500.0],
+        matches: 5,
+        home_matches: 5,
+      },
+      away: {
+        away_stats: [1.5, 0.5, 48.0, 4.0, 10.0, 2.0, 12.0, 1.2, 0.7, 1500.0],
+        matches: 5,
+        away_matches: 5,
+      },
+    },
+    forests: { home: [leafTree], away: [leafTree] },
+  };
+  const result = analyzeFixture({
+    home_team_id: "home",
+    away_team_id: "away",
+    league_id: "eng.1",
+    match_date: "2026-12-22",
+    match_time: "18:30",
+  }, model);
+
+  assert.equal(result.expected_home_goals, 0.67);
+  assert.equal(result.expected_away_goals, 1.5);
+});
+
 test("exposes the active model metadata for runtime health checks", () => {
   const metadata = getModelMetadata();
 
@@ -394,6 +434,61 @@ test("uses the exported ESPN team histories for known teams", () => {
   assert.equal(result.data_coverage.used_fallback, false);
   assert.ok(result.data_coverage.home_team.recent_matches > 0);
   assert.ok(result.data_coverage.home_team.data_through);
+  assert.equal(result.recent_goal_stats.window, TRAINED_MODEL.team_window);
+  assert.deepEqual(
+    result.recent_goal_stats.home_team,
+    TRAINED_MODEL.teams[homeTeamId].recent_goal_stats,
+  );
+});
+
+test("shows recent goal splits without changing goal probabilities", () => {
+  const [homeTeamId, awayTeamId] = Object.keys(TRAINED_MODEL.teams);
+  const fixture = parseUpcomingEvent(
+    event({ homeTeamId, awayTeamId }),
+    "eng.1",
+    now.getTime(),
+  );
+  const homeStats = {
+    home: {
+      matches: 3,
+      goals_for: 5,
+      goals_against: 2,
+      goals_for_per_match: 1.67,
+      goals_against_per_match: 0.67,
+    },
+    away: {
+      matches: 2,
+      goals_for: 1,
+      goals_against: 3,
+      goals_for_per_match: 0.5,
+      goals_against_per_match: 1.5,
+    },
+  };
+  const model = {
+    ...TRAINED_MODEL,
+    teams: {
+      ...TRAINED_MODEL.teams,
+      [homeTeamId]: {
+        ...TRAINED_MODEL.teams[homeTeamId],
+        recent_goal_stats: homeStats,
+      },
+    },
+  };
+  const baseline = analyzeFixture(fixture, TRAINED_MODEL);
+  const result = analyzeFixture(fixture, model);
+
+  assert.deepEqual(result.recent_goal_stats.home_team, homeStats);
+  assert.equal(result.recent_goal_stats.window, 10);
+  assert.equal(result.recent_goal_stats.scope, "all_competitions");
+  for (const key of [
+    "expected_home_goals",
+    "expected_away_goals",
+    "prob_over_2_5",
+    "prob_under_2_5",
+    "prob_btts",
+  ]) {
+    assert.equal(result[key], baseline[key]);
+  }
 });
 
 test("flags fallback when a team has history but no compatible stored feature vector", () => {
