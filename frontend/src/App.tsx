@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { User } from 'firebase/auth'
 import { getLocalDateKey, matchesDate, matchesPeriod, type MatchPeriod } from './match-filters'
+import { getPredictionFilterOptions, matchesPrediction } from './prediction-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
 import { isWinningRecommendation } from './match-result'
@@ -759,6 +760,7 @@ function App() {
   const [historySearch, setHistorySearch] = useState('')
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(20)
   const [selectedPeriod, setSelectedPeriod] = useState<MatchPeriod>('all')
+  const [selectedPrediction, setSelectedPrediction] = useState('all')
   const [selectedMatchDate, setSelectedMatchDate] = useState('')
   const [activeMatchDate, setActiveMatchDate] = useState<string | null>(null)
   const [selectedLeague, setSelectedLeague] = useState('all')
@@ -1242,7 +1244,7 @@ function App() {
     matches.map((match) => match.league_id || match.league),
   ).size
 
-  const filteredMatches = useMemo(() => {
+  const matchesMatchingFilters = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('fr')
     const periodNow = new Date(`${todayKey}T12:00:00`)
     return matches.filter((match) => {
@@ -1274,6 +1276,11 @@ function App() {
     activeMatchDate,
     todayKey,
   ])
+
+  const predictionFilterOptions = getPredictionFilterOptions(matches, matchesMatchingFilters)
+  const filteredMatches = matchesMatchingFilters.filter((match) =>
+    matchesPrediction(match, selectedPrediction),
+  )
 
   const filteredHistory = useMemo(() => {
     const query = historySearch.trim().toLocaleLowerCase('fr')
@@ -1797,6 +1804,41 @@ function App() {
               />
             </div>
 
+            {matches.length > 0 && (
+              <div className="prediction-filter-panel">
+                <div className="prediction-filter-heading">
+                  <div>
+                    <div className="eyebrow">PRONOSTICS</div>
+                    <p>Choisissez un pronostic pour afficher les matchs correspondants.</p>
+                  </div>
+                  <span>{matchesMatchingFilters.length} match(s)</span>
+                </div>
+                <div className="prediction-filter-grid" role="group" aria-label="Filtrer par pronostic">
+                  <button
+                    className="prediction-filter-card"
+                    type="button"
+                    aria-pressed={selectedPrediction === 'all'}
+                    onClick={() => setSelectedPrediction('all')}
+                  >
+                    <span className="prediction-filter-label">Tous les pronostics</span>
+                    <strong>{matchesMatchingFilters.length}</strong>
+                  </button>
+                  {predictionFilterOptions.map((option) => (
+                    <button
+                      className="prediction-filter-card"
+                      type="button"
+                      key={option.value}
+                      aria-pressed={selectedPrediction === option.value}
+                      onClick={() => setSelectedPrediction(option.value)}
+                    >
+                      <span className="prediction-filter-label">{option.label}</span>
+                      <strong>{option.count}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {error && (
               <div className="alert" role="alert">
                 <span className="alert-icon">!</span>
@@ -1827,17 +1869,21 @@ function App() {
               <div className="empty-state">
                 <div className="empty-ball">⚽</div>
                 <h3>
-                  {activeMatchDate
+                  {selectedPrediction !== 'all'
+                    ? 'Aucun match pour ce pronostic'
+                    : activeMatchDate
                     ? 'Aucun match à cette date'
                     : matches.length
                       ? 'Aucun résultat pour ces filtres'
                       : 'Aucune rencontre à venir'}
                 </h3>
                 <p>
-                  {activeMatchDate
+                  {selectedPrediction !== 'all'
+                    ? 'Aucun match ne correspond au pronostic et aux autres filtres sélectionnés.'
+                    : activeMatchDate
                     ? `Aucune rencontre à analyser le ${new Date(`${activeMatchDate}T12:00:00`).toLocaleDateString('fr-FR')}.`
                     : matches.length
-                      ? 'Essayez une autre date, confédération, équipe ou compétition.'
+                      ? 'Essayez une autre date, un autre pronostic, une équipe ou une compétition.'
                       : 'Actualisez les calendriers pour rechercher de nouvelles rencontres.'}
                 </p>
                 {(!matches.length || activeMatchDate) && (
