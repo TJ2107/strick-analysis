@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import threading
+import time as time_module
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
@@ -52,6 +53,8 @@ _MATCH_HISTORY_LIMIT = 500
 _NON_ARCHIVABLE_STATUSES = {"CANCELLED", "CANCELED", "POSTPONED"}
 _MAX_RESULT_SCOREBOARD_REQUESTS = 40
 _RESULT_RETRY_INTERVAL = timedelta(hours=6)
+_RESULT_ERROR_RETRY_INTERVAL = timedelta(minutes=5)
+_ESPN_SCOREBOARD_MAX_ATTEMPTS = 3
 _TERMINAL_RESULT_STATUSES = {"FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"}
 
 
@@ -309,11 +312,31 @@ def _fetch_espn_scoreboard(
         f"{league_id}/scoreboard"
     )
     try:
-        response = requests.get(
-            url,
-            params={"dates": match_date.replace("-", ""), "limit": 100},
-            timeout=10,
-        )
+        attempt = 0
+        while True:
+            try:
+                response = requests.get(
+                    url,
+                    params={"dates": match_date.replace("-", ""), "limit": 100},
+                    timeout=(5, 10),
+                )
+                break
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                attempt += 1
+                if attempt >= _ESPN_SCOREBOARD_MAX_ATTEMPTS:
+                    raise
+                delay = 2 ** (attempt - 1)
+                logging.warning(
+                    "ESPN scoreboard request failed for %s on %s; "
+                    "retry %s/%s in %s seconds: %s",
+                    league_id,
+                    match_date,
+                    attempt,
+                    _ESPN_SCOREBOARD_MAX_ATTEMPTS - 1,
+                    delay,
+                    exc,
+                )
+                time_module.sleep(delay)
         response.raise_for_status()
         events = response.json().get("events") or []
         return [event for event in events if isinstance(event, dict)], None
@@ -422,7 +445,12 @@ def _sync_archived_match_results(
             if checked is not None:
                 if checked.tzinfo is None:
                     checked = checked.replace(tzinfo=timezone.utc)
-                if now - checked.astimezone(timezone.utc) < _RESULT_RETRY_INTERVAL:
+                retry_interval = (
+                    _RESULT_ERROR_RETRY_INTERVAL
+                    if match.get("result_sync_error")
+                    else _RESULT_RETRY_INTERVAL
+                )
+                if now - checked.astimezone(timezone.utc) < retry_interval:
                     continue
 
         match_id = str(match.get("match_id") or "").strip()

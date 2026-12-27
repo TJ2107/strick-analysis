@@ -11,6 +11,75 @@ import api
 
 
 class WebApiTests(unittest.TestCase):
+    def test_scoreboard_retries_temporary_dns_failures(self):
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"events": [{"id": "match"}]}
+
+        with (
+            patch.object(
+                api.requests,
+                "get",
+                side_effect=[
+                    api.requests.ConnectionError("DNS lookup failed"),
+                    FakeResponse(),
+                ],
+            ) as get,
+            patch.object(api.time_module, "sleep") as sleep,
+        ):
+            events, error = api._fetch_espn_scoreboard("eng.1", "2026-12-26")
+
+        self.assertIsNone(error)
+        self.assertEqual(events, [{"id": "match"}])
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+    def test_history_retries_recently_failed_result_sync(self):
+        match_date = (date.today() - timedelta(days=1)).isoformat()
+        checked_at = (
+            datetime.now(timezone.utc) - timedelta(minutes=6)
+        ).isoformat()
+        history = [{
+            "match_id": "retryable",
+            "league_id": "eng.1",
+            "match_date": match_date,
+            "kickoff_utc": f"{match_date}T18:00:00Z",
+            "result_checked_at": checked_at,
+            "result_sync_error": "DNS resolution failed",
+        }]
+        event = {
+            "id": "retryable",
+            "status": {
+                "type": {
+                    "name": "STATUS_FULL_TIME",
+                    "completed": True,
+                },
+            },
+            "competitions": [{
+                "competitors": [
+                    {"homeAway": "home", "score": "2"},
+                    {"homeAway": "away", "score": "1"},
+                ],
+            }],
+        }
+
+        with patch.object(
+            api,
+            "_fetch_espn_scoreboard",
+            return_value=([event], None),
+        ) as fetch:
+            updated, sync = api._sync_archived_match_results(history)
+
+        fetch.assert_called_once_with("eng.1", match_date)
+        self.assertEqual(updated[0]["result_status"], "FINAL")
+        self.assertEqual(updated[0]["home_score"], 2)
+        self.assertEqual(updated[0]["away_score"], 1)
+        self.assertIsNone(updated[0]["result_sync_error"])
+        self.assertEqual(sync["completed"], 1)
+
     def test_history_syncs_final_scores_and_calculates_forecast_metrics(self):
         match_date = (date.today() - timedelta(days=1)).isoformat()
         history = [
