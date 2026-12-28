@@ -1,9 +1,9 @@
 {
   "status": "success",
-  "completed_at": "2026-12-27T03:26:41+00:00",
+  "completed_at": "2026-12-28T03:55:04+00:00",
   "model_version": "espn-hybrid-2023-2024-2025-2026-v2",
-  "data_through": "2026-12-26",
-  "training_matches": 101946,
+  "data_through": "2026-12-27",
+  "training_matches": 101969,
   "data_collection": {
     "calendar_years": [
       2022,
@@ -30,8 +30,8 @@
       "2022": 25835,
       "2023": 26146,
       "2024": 26312,
-      "2025": 27035,
-      "2026": 22453,
+      "2025": 27034,
+      "2026": 22477,
       "2027": 2
     }
   },
