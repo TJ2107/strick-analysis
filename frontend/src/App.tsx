@@ -713,11 +713,11 @@ function kickoff(match: Match) {
     : `${day} · Heure à confirmer`
 }
 
-function updatedLabel(value: string | null) {
+function updatedLabel(value: string | null, includePrefix = true) {
   if (!value) return 'Pas encore actualisé'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Date de synchronisation inconnue'
-  return `Mis à jour le ${new Intl.DateTimeFormat('fr-FR', {
+  const formattedDate = `${new Intl.DateTimeFormat('fr-FR', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -725,6 +725,7 @@ function updatedLabel(value: string | null) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(date)}`
+  return includePrefix ? `Mis à jour le ${formattedDate}` : formattedDate
 }
 
 function competitionName(leagueId: string) {
@@ -1554,7 +1555,7 @@ function App() {
                 <span>DERNIÈRE SYNCHRONISATION</span>
                 <span className="sync-symbol">↻</span>
               </div>
-              <div className="sync-value">{updatedLabel(lastUpdated)}</div>
+              <div className="sync-value">{updatedLabel(lastUpdated, false)}</div>
               <div className="stat-caption">Données de calendrier ESPN</div>
             </article>
           </section>
