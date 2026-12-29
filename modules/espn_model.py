@@ -45,8 +45,11 @@ def _team_features(
     model: dict[str, Any],
 ) -> tuple[list[float], int]:
     team = model["teams"].get(str(team_id or ""))
-    has_venue_features = len(model.get("features", [])) > 14
-    expected_stats = 10 if has_venue_features else 6
+    model_features = model.get("features", [])
+    expected_stats = int(model.get(
+        "team_feature_count",
+        (len(model_features) - 2) // 2 if len(model_features) >= 8 else 6,
+    ))
     team_stats = (
         team.get(f"{side}_stats", team.get("stats", []))
         if team
@@ -57,6 +60,61 @@ def _team_features(
 
     home_goals = league.get("home", model["global_baseline"]["home"])
     away_goals = league.get("away", model["global_baseline"]["away"])
+    feature_names = model.get("team_feature_names")
+    if isinstance(feature_names, list) and len(feature_names) == expected_stats:
+        fallback_stats = []
+        for name in feature_names:
+            field = name.removeprefix("venue_")
+            if field.startswith(("matches_", "venue_matches_", "xg_matches_")):
+                value = 0.0
+            elif field.startswith("goals_for_"):
+                value = home_goals if side == "home" else away_goals
+            elif field.startswith("goals_against_"):
+                value = away_goals if side == "home" else home_goals
+            elif field.startswith("ewma_goals_for_"):
+                value = home_goals if side == "home" else away_goals
+            elif field.startswith("ewma_goals_against_"):
+                value = away_goals if side == "home" else home_goals
+            elif field.startswith("ewma_shots_on_target_"):
+                value = 4.0 if side == "home" else 3.8
+            elif field.startswith("xg_for_"):
+                value = 0.0
+            elif field.startswith("xg_against_"):
+                value = 0.0
+            elif field.startswith("shots_on_target_against_"):
+                value = 4.0 if side == "away" else 3.8
+            elif field == "schedule_opponents_5" or field == "schedule_opponent_xg_matches_5":
+                value = 0.0
+            elif field == "schedule_opponent_elo_5":
+                value = 1500.0
+            elif field == "schedule_opponent_goals_for_5":
+                value = home_goals if side == "home" else away_goals
+            elif field == "schedule_opponent_goals_against_5":
+                value = away_goals if side == "home" else home_goals
+            elif field == "schedule_opponent_shots_on_target_against_5":
+                value = 4.0 if side == "away" else 3.8
+            elif field == "schedule_opponent_xg_for_5":
+                value = 0.0
+            elif field == "schedule_opponent_xg_against_5":
+                value = 0.0
+            elif field.startswith("opponent_elo_") or field == "elo_rating":
+                value = 1500.0
+            elif field.startswith("possession_"):
+                value = 50.0
+            elif field.startswith("shots_on_target_"):
+                value = 4.0 if side == "home" else 3.8
+            elif field.startswith("total_shots_"):
+                value = 12.0 if side == "home" else 11.0
+            elif field.startswith("shot_assists_"):
+                value = 3.0 if side == "home" else 2.5
+            elif field.startswith("fouls_"):
+                value = 12.0 if side == "home" else 13.0
+            else:
+                value = 0.0
+            fallback_stats.append(value)
+        return fallback_stats, 0
+
+    has_venue_features = expected_stats == 10
     if side == "home":
         fallback = [home_goals, away_goals, 50.0, 4.0, 12.0, 3.0, 12.0]
     else:
@@ -74,9 +132,21 @@ def _team_data_coverage(
     model: dict[str, Any],
 ) -> dict[str, Any]:
     team = model["teams"].get(str(team_id or "")) or {}
-    is_current_model = len(model.get("features", [])) > 14
-    window = 10 if is_current_model else 5
-    expected_stats = 10 if is_current_model else 6
+    model_features = model.get("features", [])
+    expected_stats = int(model.get(
+        "team_feature_count",
+        (len(model_features) - 2) // 2 if len(model_features) >= 8 else 6,
+    ))
+    is_current_model = expected_stats > 6
+    window = int(
+        model.get(
+            "team_history_window",
+            10 if is_current_model else 5,
+        )
+    )
+    venue_window = window if model.get("team_history_window") else (
+        5 if is_current_model else window
+    )
     team_stats = team.get(f"{venue}_stats", team.get("stats", []))
     recent_matches = min(max(int(team.get("matches", 0)), 0), window)
     return {
@@ -84,9 +154,9 @@ def _team_data_coverage(
         "window": window,
         "venue_matches": min(
             max(int(team.get(f"{venue}_matches", 0)), 0),
-            5 if is_current_model else window,
+            venue_window,
         ),
-        "venue_window": 5 if is_current_model else window,
+        "venue_window": venue_window,
         "detailed_stats_matches": min(
             max(int(team.get("complete_stats_matches", team.get("stats_matches", 0))), 0),
             window,
@@ -110,6 +180,23 @@ def _team_recent_goal_stats(team_id: Any, model: dict[str, Any]) -> dict[str, An
         return None
     stats = team.get("recent_goal_stats")
     return stats if isinstance(stats, dict) else None
+
+
+def _match_context_features(
+    home_features: list[float],
+    away_features: list[float],
+    team_feature_names: list[str],
+) -> list[float]:
+    def value(features: list[float], name: str) -> float:
+        return float(features[team_feature_names.index(name)])
+
+    return [
+        value(home_features, "goals_for_10") - value(away_features, "goals_against_10"),
+        value(away_features, "goals_for_10") - value(home_features, "goals_against_10"),
+        value(home_features, "elo_rating") - value(away_features, "elo_rating"),
+        value(home_features, "schedule_opponent_elo_5")
+        - value(away_features, "schedule_opponent_elo_5"),
+    ]
 
 
 def _predict_forest(forest: list[dict[str, Any]], features: list[float]) -> float:
@@ -180,22 +267,61 @@ def analyze_espn_fixture(match: dict[str, Any], model: dict[str, Any]) -> dict[s
     away_coverage = _team_data_coverage(match.get("away_team_id"), "away", model)
     home_window = home_coverage["window"]
     away_window = away_coverage["window"]
+    team_feature_names = model.get("team_feature_names", [])
+    match_context_names = model.get("match_context_feature_names", [])
+    match_context = (
+        _match_context_features(home_features, away_features, team_feature_names)
+        if match_context_names
+        else []
+    )
     features = [
         *home_features,
         *away_features,
+        *match_context,
         league.get("home", model["global_baseline"]["home"]),
         league.get("away", model["global_baseline"]["away"]),
     ]
-    away_offset = (len(features) - 2) // 2
+    away_offset = len(home_features)
+    feature_names = model.get("features", [])
+    home_goals_for_index = (
+        feature_names.index("home_goals_for_10")
+        if "home_goals_for_10" in feature_names
+        else 0
+    )
+    home_goals_against_index = (
+        feature_names.index("home_goals_against_10")
+        if "home_goals_against_10" in feature_names
+        else 1
+    )
+    away_goals_for_index = (
+        feature_names.index("away_goals_for_10")
+        if "away_goals_for_10" in feature_names
+        else away_offset
+    )
+    away_goals_against_index = (
+        feature_names.index("away_goals_against_10")
+        if "away_goals_against_10" in feature_names
+        else away_offset + 1
+    )
     league_home_goals = max(features[-2], 0.2)
     league_away_goals = max(features[-1], 0.2)
     poisson_home = max(
         0.2,
-        min(4.5, features[0] * features[away_offset + 1] / league_home_goals),
+        min(
+            4.5,
+            features[home_goals_for_index]
+            * features[away_goals_against_index]
+            / league_home_goals,
+        ),
     )
     poisson_away = max(
         0.2,
-        min(4.5, features[away_offset] * features[1] / league_away_goals),
+        min(
+            4.5,
+            features[away_goals_for_index]
+            * features[home_goals_against_index]
+            / league_away_goals,
+        ),
     )
     expected_home = max(
         0.2,

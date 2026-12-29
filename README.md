@@ -333,6 +333,25 @@ courante et utilise l'année précédente comme historique de démarrage. Il
 réactualise par défaut les tableaux ESPN des deux dernières années civiles afin
 que les résultats récents alimentent les statistiques et les cibles
 d'entraînement; les saisons plus anciennes réutilisent le cache.
+Pour chaque équipe, le calcul conserve l'ordre des 20 derniers matchs et
+construit des moyennes générales et domicile/extérieur sur des fenêtres de 5,
+10 et 20 matchs. Les variables comprennent les buts, la possession, les tirs,
+les tirs cadrés, les fautes et le niveau Elo des adversaires précédents.
+Les variables de forme incluent aussi des moyennes exponentiellement pondérées
+sur 5 matchs (buts marqués, buts encaissés et tirs cadrés) et 10 matchs
+(différence de buts). La décroissance par match vaut `0.55` par défaut et se
+configure avec `--recent-form-decay`; une tendance positive indique une
+amélioration pour les buts marqués et tirs cadrés, ou une baisse des buts
+encaissés pour la défense.
+La force de l'adversaire est estimée avant chaque match par son Elo et ses
+moyennes récentes de buts, tirs cadrés concédés et xG; des différences
+attaque-défense et Elo, ainsi que l'Elo moyen des cinq adversaires précédents,
+complètent les caractéristiques. Les xG ESPN restent facultatifs et leur
+couverture est exportée avec le modèle; les valeurs manquantes ne sont pas
+présentées comme des xG observés.
+L'historique détaillé des équipes est exporté localement vers
+`data/espn_history/team_recent_history.json`; il reste séparé du modèle embarqué
+pour ne pas alourdir le Worker.
 Les caractéristiques de chaque match d'entraînement ne contiennent que des
 rencontres antérieures; les matchs au même coup d'envoi ne s'influencent pas.
 Une période chronologique sert à régler le poids Poisson/ML et une dernière

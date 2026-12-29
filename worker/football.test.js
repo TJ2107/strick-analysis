@@ -348,7 +348,8 @@ test("produces bounded probabilities from the trained Poisson and ML model", () 
   assert.equal(result.data_coverage.home_team.recent_matches, 0);
   assert.equal(
     result.data_coverage.home_team.window,
-    TRAINED_MODEL.features.length > 14 ? 10 : 5,
+    TRAINED_MODEL.team_history_window ??
+      (TRAINED_MODEL.features.length > 14 ? 10 : 5),
   );
 });
 
@@ -439,6 +440,68 @@ test("uses the exported ESPN team histories for known teams", () => {
     result.recent_goal_stats.home_team,
     TRAINED_MODEL.teams[homeTeamId].recent_goal_stats,
   );
+});
+
+test("uses opponent-adjusted context features in Worker inference", () => {
+  const contextFeatureIndex = TRAINED_MODEL.features.indexOf(
+    "home_attack_minus_away_defense_10",
+  );
+  assert.ok(contextFeatureIndex >= 0);
+
+  const homeStats = Array(TRAINED_MODEL.team_feature_count).fill(0);
+  const awayStats = Array(TRAINED_MODEL.team_feature_count).fill(0);
+  const homeIndex = (name) => TRAINED_MODEL.team_feature_names.indexOf(name);
+  homeStats[homeIndex("goals_for_10")] = 3;
+  homeStats[homeIndex("goals_against_10")] = 0.5;
+  homeStats[homeIndex("elo_rating")] = 1600;
+  homeStats[homeIndex("schedule_opponent_elo_5")] = 1520;
+  awayStats[homeIndex("goals_for_10")] = 1;
+  awayStats[homeIndex("goals_against_10")] = 1.5;
+  awayStats[homeIndex("elo_rating")] = 1400;
+  awayStats[homeIndex("schedule_opponent_elo_5")] = 1480;
+
+  const model = {
+    ...TRAINED_MODEL,
+    teams: {
+      home: {
+        home_stats: homeStats,
+        matches: 20,
+        home_matches: 10,
+      },
+      away: {
+        away_stats: awayStats,
+        matches: 20,
+        away_matches: 10,
+      },
+    },
+    blend_weights: { home: 1, away: 1 },
+    forests: {
+      home: [{
+        left: [1, -1, -1],
+        right: [2, -1, -1],
+        feature: [contextFeatureIndex, -2, -2],
+        threshold: [0, -2, -2],
+        value: [0, 0.5, 3],
+      }],
+      away: [{
+        left: [-1],
+        right: [-1],
+        feature: [-2],
+        threshold: [-2],
+        value: [1],
+      }],
+    },
+  };
+
+  const result = analyzeFixture({
+    home_team_id: "home",
+    away_team_id: "away",
+    league_id: "eng.1",
+    match_date: "2026-12-29",
+    match_time: "18:30",
+  }, model);
+
+  assert.equal(result.expected_home_goals, 3);
 });
 
 test("shows recent goal splits without changing goal probabilities", () => {

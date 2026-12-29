@@ -552,8 +552,10 @@ function poissonDistribution(expectedGoals) {
 
 function teamFeatures(teamId, side, league, model) {
   const team = model.teams[String(teamId ?? "")];
-  const hasVenueFeatures = model.features?.length > 14;
-  const expectedStats = hasVenueFeatures ? 10 : 6;
+  const featureCount = Array.isArray(model.features) && model.features.length >= 8
+    ? (model.features.length - 2) / 2
+    : 6;
+  const expectedStats = model.team_feature_count ?? featureCount;
   const teamStats = team?.[`${side}_stats`] ?? team?.stats;
   if (teamStats?.length === expectedStats) {
     return {
@@ -564,6 +566,44 @@ function teamFeatures(teamId, side, league, model) {
 
   const homeGoals = league.home ?? model.global_baseline.home;
   const awayGoals = league.away ?? model.global_baseline.away;
+  if (
+    Array.isArray(model.team_feature_names) &&
+    model.team_feature_names.length === expectedStats
+  ) {
+    const fallbackStats = model.team_feature_names.map((name) => {
+      const field = name.replace(/^venue_/, "");
+      if (
+        field.startsWith("matches_") ||
+        field.startsWith("venue_matches_") ||
+        field.startsWith("xg_matches_")
+      ) return 0;
+      if (field.startsWith("goals_for_")) return side === "home" ? homeGoals : awayGoals;
+      if (field.startsWith("goals_against_")) return side === "home" ? awayGoals : homeGoals;
+      if (field.startsWith("ewma_goals_for_")) return side === "home" ? homeGoals : awayGoals;
+      if (field.startsWith("ewma_goals_against_")) return side === "home" ? awayGoals : homeGoals;
+      if (field.startsWith("ewma_shots_on_target_")) return side === "home" ? 4 : 3.8;
+      if (field.startsWith("xg_for_")) return 0;
+      if (field.startsWith("xg_against_")) return 0;
+      if (field.startsWith("shots_on_target_against_")) return side === "home" ? 3.8 : 4;
+      if (field === "schedule_opponents_5" || field === "schedule_opponent_xg_matches_5") return 0;
+      if (field === "schedule_opponent_elo_5") return 1500;
+      if (field === "schedule_opponent_goals_for_5") return side === "home" ? homeGoals : awayGoals;
+      if (field === "schedule_opponent_goals_against_5") return side === "home" ? awayGoals : homeGoals;
+      if (field === "schedule_opponent_shots_on_target_against_5") return side === "home" ? 3.8 : 4;
+      if (field === "schedule_opponent_xg_for_5") return 0;
+      if (field === "schedule_opponent_xg_against_5") return 0;
+      if (field.startsWith("opponent_elo_") || field === "elo_rating") return 1500;
+      if (field.startsWith("possession_")) return 50;
+      if (field.startsWith("shots_on_target_")) return side === "home" ? 4 : 3.8;
+      if (field.startsWith("total_shots_")) return side === "home" ? 12 : 11;
+      if (field.startsWith("shot_assists_")) return side === "home" ? 3 : 2.5;
+      if (field.startsWith("fouls_")) return side === "home" ? 12 : 13;
+      return 0;
+    });
+    return { features: fallbackStats, matches: 0 };
+  }
+
+  const hasVenueFeatures = expectedStats === 10;
   if (!hasVenueFeatures) {
     return {
       features: side === "home"
@@ -583,8 +623,13 @@ function teamFeatures(teamId, side, league, model) {
 
 function teamDataCoverage(teamId, venue, model) {
   const team = model.teams[String(teamId ?? "")] ?? {};
-  const isCurrentModel = model.features?.length > 14;
-  const window = isCurrentModel ? 10 : 5;
+  const featureCount = Array.isArray(model.features) && model.features.length >= 8
+    ? (model.features.length - 2) / 2
+    : 6;
+  const expectedStats = model.team_feature_count ?? featureCount;
+  const isCurrentModel = expectedStats > 6;
+  const window = model.team_history_window ?? (isCurrentModel ? 10 : 5);
+  const venueWindow = model.team_history_window ?? (isCurrentModel ? 5 : window);
   const recentMatches = Math.min(Math.max(Number(team.matches) || 0, 0), window);
   const teamStats = team[`${venue}_stats`] ?? team.stats;
   return {
@@ -592,9 +637,9 @@ function teamDataCoverage(teamId, venue, model) {
     window,
     venue_matches: Math.min(
       Math.max(Number(team[`${venue}_matches`]) || 0, 0),
-      isCurrentModel ? 5 : window,
+      venueWindow,
     ),
-    venue_window: isCurrentModel ? 5 : window,
+    venue_window: venueWindow,
     detailed_stats_matches: Math.min(
       Math.max(Number(team.complete_stats_matches ?? team.stats_matches) || 0, 0),
       window,
@@ -605,7 +650,7 @@ function teamDataCoverage(teamId, venue, model) {
     ),
     used_fallback: recentMatches === 0 ||
       !Array.isArray(teamStats) ||
-      teamStats.length !== (isCurrentModel ? 10 : 6),
+      teamStats.length !== expectedStats,
     data_through: team.data_through ?? model.data_through ?? null,
   };
 }
@@ -647,28 +692,56 @@ function oneXTwoProbabilities(homeExpectedGoals, awayExpectedGoals) {
   };
 }
 
+function matchContextFeatures(homeFeatures, awayFeatures, model) {
+  const names = model.team_feature_names;
+  const value = (features, name) => features[names.indexOf(name)];
+  return [
+    value(homeFeatures, "goals_for_10") - value(awayFeatures, "goals_against_10"),
+    value(awayFeatures, "goals_for_10") - value(homeFeatures, "goals_against_10"),
+    value(homeFeatures, "elo_rating") - value(awayFeatures, "elo_rating"),
+    value(homeFeatures, "schedule_opponent_elo_5") -
+      value(awayFeatures, "schedule_opponent_elo_5"),
+  ];
+}
+
 export function analyzeFixture(match, model = TRAINED_MODEL) {
   const league = model.leagues[match.league_id] ?? {};
   const home = teamFeatures(match.home_team_id, "home", league, model);
   const away = teamFeatures(match.away_team_id, "away", league, model);
   const homeCoverage = teamDataCoverage(match.home_team_id, "home", model);
   const awayCoverage = teamDataCoverage(match.away_team_id, "away", model);
+  const matchContext = model.match_context_feature_names?.length
+    ? matchContextFeatures(home.features, away.features, model)
+    : [];
   const features = [
     ...home.features,
     ...away.features,
+    ...matchContext,
     league.home ?? model.global_baseline.home,
     league.away ?? model.global_baseline.away,
   ];
-  const awayOffset = Math.floor((features.length - 2) / 2);
+  const awayOffset = home.features.length;
   const leagueHomeGoals = Math.max(features[features.length - 2], 0.2);
   const leagueAwayGoals = Math.max(features[features.length - 1], 0.2);
+  const featureNames = Array.isArray(model.features) ? model.features : [];
+  const homeGoalsForIndex = Math.max(featureNames.indexOf("home_goals_for_10"), 0);
+  const homeGoalsAgainstIndex = Math.max(
+    featureNames.indexOf("home_goals_against_10"),
+    1,
+  );
+  const awayGoalsForIndex = featureNames.indexOf("away_goals_for_10") >= 0
+    ? featureNames.indexOf("away_goals_for_10")
+    : awayOffset;
+  const awayGoalsAgainstIndex = featureNames.indexOf("away_goals_against_10") >= 0
+    ? featureNames.indexOf("away_goals_against_10")
+    : awayOffset + 1;
   const poissonHomeGoals = clamp(
-    features[0] * features[awayOffset + 1] / leagueHomeGoals,
+    features[homeGoalsForIndex] * features[awayGoalsAgainstIndex] / leagueHomeGoals,
     0.2,
     4.5,
   );
   const poissonAwayGoals = clamp(
-    features[awayOffset] * features[1] / leagueAwayGoals,
+    features[awayGoalsForIndex] * features[homeGoalsAgainstIndex] / leagueAwayGoals,
     0.2,
     4.5,
   );

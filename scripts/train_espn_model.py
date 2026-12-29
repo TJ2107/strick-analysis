@@ -28,33 +28,69 @@ ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = ROOT / "worker" / "espn-league-ids.js"
 CACHE_ROOT = ROOT / "data" / "espn_history" / "scoreboards"
 REPORT_PATH = ROOT / "data" / "espn_history" / "collection-report.json"
+TEAM_HISTORY_PATH = ROOT / "data" / "espn_history" / "team_recent_history.json"
 MODEL_PATH = ROOT / "worker" / "trained-model.js"
+TEAM_FEATURE_WINDOWS = (5, 10, 20)
+TEAM_STATS_FIELDS = (
+    "goals_for",
+    "goals_against",
+    "possession",
+    "shots_on_target",
+    "shots_on_target_against",
+    "total_shots",
+    "shot_assists",
+    "fouls",
+    "xg_for",
+    "xg_against",
+)
+TEAM_SCHEDULE_FEATURE_NAMES = (
+    "schedule_opponents_5",
+    "schedule_opponent_elo_5",
+    "schedule_opponent_goals_for_5",
+    "schedule_opponent_goals_against_5",
+    "schedule_opponent_shots_on_target_against_5",
+    "schedule_opponent_xg_for_5",
+    "schedule_opponent_xg_against_5",
+    "schedule_opponent_xg_matches_5",
+)
+MATCH_CONTEXT_FEATURE_NAMES = (
+    "home_attack_minus_away_defense_10",
+    "away_attack_minus_home_defense_10",
+    "home_minus_away_elo",
+    "home_minus_away_schedule_elo_5",
+)
+DEFAULT_RECENT_FORM_DECAY = 0.55
+TEAM_TREND_FEATURE_NAMES = (
+    "ewma_goals_for_5",
+    "trend_goals_for_5",
+    "ewma_goals_against_5",
+    "trend_goals_against_5",
+    "ewma_shots_on_target_5",
+    "trend_shots_on_target_5",
+    "trend_goal_difference_10",
+)
+TEAM_FEATURE_NAMES = tuple(
+    name
+    for window in TEAM_FEATURE_WINDOWS
+    for name in (
+        f"matches_{window}",
+        f"venue_matches_{window}",
+        f"xg_matches_{window}",
+        *(f"{field}_{window}" for field in TEAM_STATS_FIELDS),
+        *(f"venue_{field}_{window}" for field in TEAM_STATS_FIELDS),
+        f"opponent_elo_{window}",
+    )
+) + TEAM_SCHEDULE_FEATURE_NAMES + TEAM_TREND_FEATURE_NAMES + ("elo_rating",)
 FEATURE_NAMES = (
-    "home_goals_for",
-    "home_goals_against",
-    "home_possession",
-    "home_shots_on_target",
-    "home_total_shots",
-    "home_shot_assists",
-    "home_fouls",
-    "home_venue_goals_for",
-    "home_venue_goals_against",
-    "home_elo_rating",
-    "away_goals_for",
-    "away_goals_against",
-    "away_possession",
-    "away_shots_on_target",
-    "away_total_shots",
-    "away_shot_assists",
-    "away_fouls",
-    "away_venue_goals_for",
-    "away_venue_goals_against",
-    "away_elo_rating",
+    *(f"home_{name}" for name in TEAM_FEATURE_NAMES),
+    *(f"away_{name}" for name in TEAM_FEATURE_NAMES),
+    *MATCH_CONTEXT_FEATURE_NAMES,
     "league_home_goals",
     "league_away_goals",
 )
 TEAM_WINDOW = 10
-VENUE_WINDOW = 5
+TEAM_HISTORY_WINDOW = 20
+OPPONENT_SCHEDULE_WINDOW = 5
 LEAGUE_WINDOW = 2000
 FALLBACK_HOME_GOALS = 1.45
 FALLBACK_AWAY_GOALS = 1.15
@@ -71,6 +107,7 @@ STAT_FIELDS = {
     "total_shots": ("totalShots",),
     "shot_assists": ("shotAssists",),
     "fouls": ("foulsCommitted", "fouls"),
+    "xg": ("expectedGoals", "xG"),
 }
 DETAILED_STAT_FIELDS = (
     "possession",
@@ -244,7 +281,7 @@ def collect_matches(
         for league_id in league_ids
         for year in calendar_years
     ]
-    events: list[dict[str, Any]] = []
+    unique_matches: dict[str, dict[str, Any]] = {}
     errors: list[dict[str, Any]] = []
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -258,23 +295,18 @@ def collect_matches(
             for league_id, year in jobs
         }
         for completed, future in enumerate(as_completed(futures), start=1):
+            league_id, year = futures.pop(future)
             league_id, year, scoreboard_events, error = future.result()
             if error:
                 errors.append({"league_id": league_id, "calendar_year": year, "error": error})
             else:
-                events.extend(
-                    match
-                    for event in scoreboard_events
-                    if (match := _event_to_match(event, league_id)) is not None
-                )
+                for event in scoreboard_events:
+                    match = _event_to_match(event, league_id)
+                    if match is not None and match["event_id"]:
+                        unique_matches[match["event_id"]] = match
             if completed % 50 == 0 or completed == len(jobs):
                 logging.info("ESPN scoreboards: %s/%s completed", completed, len(jobs))
 
-    unique_matches: dict[str, dict[str, Any]] = {}
-    for match in events:
-        event_id = match["event_id"]
-        if event_id:
-            unique_matches[event_id] = match
     return list(unique_matches.values()), errors
 
 
@@ -282,10 +314,139 @@ def _mean(values: list[float], fallback: float) -> float:
     return statistics.fmean(values) if values else fallback
 
 
+def _exponentially_weighted_mean(
+    history: list[dict[str, Any]],
+    field: str,
+    decay: float,
+) -> float | None:
+    weighted_values = [
+        (float(match[field]), decay**age)
+        for age, match in enumerate(reversed(history))
+        if match.get(field) is not None
+    ]
+    total_weight = sum(weight for _, weight in weighted_values)
+    if not total_weight:
+        return None
+    return sum(value * weight for value, weight in weighted_values) / total_weight
+
+
+def _trend_features(
+    history: list[dict[str, Any]],
+    decay: float,
+    fallback_goals_for: float,
+    fallback_goals_against: float,
+    fallback_shots_on_target: float,
+) -> list[float]:
+    weighted_goals_for = _exponentially_weighted_mean(history[-5:], "goals_for", decay)
+    weighted_goals_against = _exponentially_weighted_mean(
+        history[-5:],
+        "goals_against",
+        decay,
+    )
+    weighted_shots_on_target = _exponentially_weighted_mean(
+        history[-5:],
+        "shots_on_target",
+        decay,
+    )
+    weighted_goal_difference = _exponentially_weighted_mean(
+        [
+            {**match, "goal_difference": match["goals_for"] - match["goals_against"]}
+            for match in history[-10:]
+        ],
+        "goal_difference",
+        decay,
+    )
+
+    def trend_delta(field: str, weighted: float | None, reverse: bool = False) -> float:
+        values = [float(match[field]) for match in history[-5:] if match.get(field) is not None]
+        if weighted is None or not values:
+            return 0.0
+        difference = weighted - statistics.fmean(values)
+        return statistics.fmean(values) - weighted if reverse else difference
+
+    return [
+        weighted_goals_for if weighted_goals_for is not None else fallback_goals_for,
+        trend_delta("goals_for", weighted_goals_for),
+        weighted_goals_against if weighted_goals_against is not None else fallback_goals_against,
+        trend_delta("goals_against", weighted_goals_against, reverse=True),
+        weighted_shots_on_target if weighted_shots_on_target is not None else fallback_shots_on_target,
+        trend_delta("shots_on_target", weighted_shots_on_target),
+        weighted_goal_difference if weighted_goal_difference is not None else 0.0,
+    ]
+
+
+def _opponent_schedule_features(
+    history: list[dict[str, Any]],
+    home_goals: float,
+    away_goals: float,
+    side: str,
+) -> list[float]:
+    recent_opponents = history[-OPPONENT_SCHEDULE_WINDOW:]
+    opponent_xg_matches = [
+        match
+        for match in recent_opponents
+        if match.get("opponent_xg_for_10") is not None
+        and match.get("opponent_xg_against_10") is not None
+    ]
+    return [
+        float(len(recent_opponents)),
+        _mean(
+            [
+                float(match["opponent_elo_rating"])
+                for match in recent_opponents
+                if match.get("opponent_elo_rating") is not None
+            ],
+            INITIAL_ELO_RATING,
+        ),
+        _mean(
+            [
+                float(match["opponent_goals_for_10"])
+                for match in recent_opponents
+                if match.get("opponent_goals_for_10") is not None
+            ],
+            home_goals if side == "home" else away_goals,
+        ),
+        _mean(
+            [
+                float(match["opponent_goals_against_10"])
+                for match in recent_opponents
+                if match.get("opponent_goals_against_10") is not None
+            ],
+            away_goals if side == "home" else home_goals,
+        ),
+        _mean(
+            [
+                float(match["opponent_shots_on_target_against_10"])
+                for match in recent_opponents
+                if match.get("opponent_shots_on_target_against_10") is not None
+            ],
+            4.0 if side == "home" else 3.8,
+        ),
+        _mean(
+            [
+                float(match["opponent_xg_for_10"])
+                for match in recent_opponents
+                if match.get("opponent_xg_for_10") is not None
+            ],
+            0.0,
+        ),
+        _mean(
+            [
+                float(match["opponent_xg_against_10"])
+                for match in recent_opponents
+                if match.get("opponent_xg_against_10") is not None
+            ],
+            0.0,
+        ),
+        float(len(opponent_xg_matches)),
+    ]
+
+
 def _recent_goal_stats(history: deque[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     result = {}
+    recent = list(history)[-TEAM_WINDOW:]
     for venue in ("home", "away"):
-        matches = [match for match in history if match.get("venue") == venue]
+        matches = [match for match in recent if match.get("venue") == venue]
         goals_for = sum(int(match["goals_for"]) for match in matches)
         goals_against = sum(int(match["goals_against"]) for match in matches)
         match_count = len(matches)
@@ -307,39 +468,79 @@ def _team_features(
     league_home_goals: float,
     league_away_goals: float,
     elo_rating: float = INITIAL_ELO_RATING,
+    recent_form_decay: float = DEFAULT_RECENT_FORM_DECAY,
 ) -> list[float]:
-    fallback = (
-        [league_home_goals, league_away_goals, 50.0, 4.0, 12.0, 3.0, 12.0]
-        if venue == "home"
-        else [league_away_goals, league_home_goals, 50.0, 3.8, 11.0, 2.5, 13.0]
-    )
-    fields = (
-        "goals_for",
-        "goals_against",
-        "possession",
-        "shots_on_target",
-        "total_shots",
-        "shot_assists",
-        "fouls",
-    )
+    fallback = {
+        "goals_for": league_home_goals if venue == "home" else league_away_goals,
+        "goals_against": league_away_goals if venue == "home" else league_home_goals,
+        "possession": 50.0,
+        "shots_on_target": 4.0 if venue == "home" else 3.8,
+        "shots_on_target_against": 4.0 if venue == "away" else 3.8,
+        "total_shots": 12.0 if venue == "home" else 11.0,
+        "shot_assists": 3.0 if venue == "home" else 2.5,
+        "fouls": 12.0 if venue == "home" else 13.0,
+        "xg_for": 0.0,
+        "xg_against": 0.0,
+    }
     recent = list(history)
-    venue_history = [
-        match for match in recent if match.get("venue") == venue
-    ][-VENUE_WINDOW:]
-    venue_history = venue_history or recent[-VENUE_WINDOW:]
-    return [
-        _mean(
-            [float(match[field]) for match in recent if match.get(field) is not None],
-            fallback[index],
+    features = []
+    for window in TEAM_FEATURE_WINDOWS:
+        window_history = recent[-window:]
+        venue_history = [
+            match for match in recent if match.get("venue") == venue
+        ][-window:]
+        feature_venue_history = venue_history or window_history
+        features.extend((
+            len(window_history),
+            len(venue_history),
+            sum(
+                match.get("xg_for") is not None
+                and match.get("xg_against") is not None
+                for match in window_history
+            ),
+        ))
+        features.extend(
+            _mean(
+                [
+                    float(match[field])
+                    for match in window_history
+                    if match.get(field) is not None
+                ],
+                fallback[field],
+            )
+            for field in TEAM_STATS_FIELDS
         )
-        for index, field in enumerate(fields)
-    ] + [
-        _mean([float(match[field]) for match in venue_history], fallback[index])
-        for field, index in (
-            ("goals_for", 0),
-            ("goals_against", 1),
+        features.extend(
+            _mean(
+                [
+                    float(match[field])
+                    for match in feature_venue_history
+                    if match.get(field) is not None
+                ],
+                fallback[field],
+            )
+            for field in TEAM_STATS_FIELDS
         )
-    ] + [elo_rating]
+        features.append(_mean(
+            [
+                float(match["opponent_elo_rating"])
+                for match in window_history
+                if match.get("opponent_elo_rating") is not None
+            ],
+            INITIAL_ELO_RATING,
+        ))
+    return features + _opponent_schedule_features(
+        recent,
+        league_home_goals,
+        league_away_goals,
+        venue,
+    ) + _trend_features(
+        recent,
+        recent_form_decay,
+        fallback["goals_for"],
+        fallback["goals_against"],
+        fallback["shots_on_target"],
+    ) + [elo_rating]
 
 
 def _league_averages(
@@ -351,32 +552,91 @@ def _league_averages(
     )
 
 
-def _team_match_record(match: dict[str, Any], side: str) -> dict[str, Any]:
+def _team_match_record(
+    match: dict[str, Any],
+    side: str,
+    opponent_elo_rating: float,
+    opponent_features: list[float],
+) -> dict[str, Any]:
     opponent = "away" if side == "home" else "home"
     stats = match[f"{side}_stats"]
+    opponent_stats = match[f"{opponent}_stats"]
     return {
+        "event_id": match["event_id"],
+        "league_id": match["league_id"],
+        "opponent_id": match[f"{opponent}_team_id"],
+        "opponent_name": match.get(f"{opponent}_team", ""),
+        "opponent_elo_rating": round(opponent_elo_rating, 2),
+        "opponent_goals_for_10": _team_feature_value(
+            opponent_features,
+            "goals_for_10",
+        ),
+        "opponent_goals_against_10": _team_feature_value(
+            opponent_features,
+            "goals_against_10",
+        ),
+        "opponent_shots_on_target_against_10": _team_feature_value(
+            opponent_features,
+            "shots_on_target_against_10",
+        ),
+        "opponent_xg_for_10": (
+            _team_feature_value(opponent_features, "xg_for_10")
+            if _team_feature_value(opponent_features, "xg_matches_10") > 0
+            else None
+        ),
+        "opponent_xg_against_10": (
+            _team_feature_value(opponent_features, "xg_against_10")
+            if _team_feature_value(opponent_features, "xg_matches_10") > 0
+            else None
+        ),
         "goals_for": match[f"{side}_goals"],
         "goals_against": match[f"{opponent}_goals"],
         "venue": side,
         "kickoff": match["kickoff"],
         "possession": stats.get("possession"),
         "shots_on_target": stats.get("shots_on_target"),
+        "shots_on_target_against": opponent_stats.get("shots_on_target"),
         "total_shots": stats.get("total_shots"),
         "shot_assists": stats.get("shot_assists"),
         "fouls": stats.get("fouls"),
+        "xg_for": stats.get("xg"),
+        "xg_against": opponent_stats.get("xg"),
     }
+
+
+def _team_feature_value(features: list[float], name: str) -> float:
+    return float(features[TEAM_FEATURE_NAMES.index(name)])
+
+
+def _match_context_features(
+    home_features: list[float],
+    away_features: list[float],
+) -> list[float]:
+    return [
+        _team_feature_value(home_features, "goals_for_10")
+        - _team_feature_value(away_features, "goals_against_10"),
+        _team_feature_value(away_features, "goals_for_10")
+        - _team_feature_value(home_features, "goals_against_10"),
+        _team_feature_value(home_features, "elo_rating")
+        - _team_feature_value(away_features, "elo_rating"),
+        _team_feature_value(home_features, "schedule_opponent_elo_5")
+        - _team_feature_value(away_features, "schedule_opponent_elo_5"),
+    ]
 
 
 def build_training_data(
     matches: list[dict[str, Any]],
     training_seasons: tuple[int, ...] = TRAINING_SEASONS,
+    recent_form_decay: float = DEFAULT_RECENT_FORM_DECAY,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if not 0 < recent_form_decay <= 1:
+        raise ValueError("recent_form_decay must be greater than 0 and at most 1.")
     ordered_matches = sorted(
         matches,
         key=lambda match: (match["kickoff"], match["event_id"]),
     )
     team_history: defaultdict[str, deque[dict[str, Any]]] = defaultdict(
-        lambda: deque(maxlen=TEAM_WINDOW)
+        lambda: deque(maxlen=TEAM_HISTORY_WINDOW)
     )
     league_history: defaultdict[str, deque[tuple[int, int]]] = defaultdict(
         lambda: deque(maxlen=LEAGUE_WINDOW)
@@ -391,6 +651,7 @@ def build_training_data(
         while group_end < len(ordered_matches) and ordered_matches[group_end]["kickoff"] == kickoff:
             group_end += 1
         same_kickoff = ordered_matches[offset:group_end]
+        pregame_features_by_event: dict[str, tuple[list[float], list[float]]] = {}
 
         for match in same_kickoff:
             league_home, league_away = _league_averages(league_history[match["league_id"]])
@@ -400,6 +661,7 @@ def build_training_data(
                 league_home,
                 league_away,
                 team_ratings[match["home_team_id"]],
+                recent_form_decay,
             )
             away_features = _team_features(
                 team_history[match["away_team_id"]],
@@ -407,13 +669,23 @@ def build_training_data(
                 league_home,
                 league_away,
                 team_ratings[match["away_team_id"]],
+                recent_form_decay,
+            )
+            pregame_features_by_event[match["event_id"]] = (
+                home_features,
+                away_features,
             )
             if match["season_year"] in training_seasons:
                 training_rows.append({
                     "event_id": match["event_id"],
                     "league_id": match["league_id"],
                     "kickoff": match["kickoff"],
-                    "features": home_features + away_features + [league_home, league_away],
+                    "features": (
+                        home_features
+                        + away_features
+                        + _match_context_features(home_features, away_features)
+                        + [league_home, league_away]
+                    ),
                     "targets": [match["home_goals"], match["away_goals"]],
                 })
 
@@ -421,6 +693,7 @@ def build_training_data(
         for match in same_kickoff:
             home_id = match["home_team_id"]
             away_id = match["away_team_id"]
+            home_features, away_features = pregame_features_by_event[match["event_id"]]
             if home_id and away_id:
                 home_rating = team_ratings[home_id]
                 away_rating = team_ratings[away_id]
@@ -436,9 +709,23 @@ def build_training_data(
                 rating_changes[home_id] += change
                 rating_changes[away_id] -= change
             if home_id:
-                team_history[home_id].append(_team_match_record(match, "home"))
+                team_history[home_id].append(
+                    _team_match_record(
+                        match,
+                        "home",
+                        team_ratings[away_id],
+                        away_features,
+                    )
+                )
             if away_id:
-                team_history[away_id].append(_team_match_record(match, "away"))
+                team_history[away_id].append(
+                    _team_match_record(
+                        match,
+                        "away",
+                        team_ratings[home_id],
+                        home_features,
+                    )
+                )
             league_history[match["league_id"]].append(
                 (match["home_goals"], match["away_goals"])
             )
@@ -456,6 +743,7 @@ def build_training_data(
                     FALLBACK_HOME_GOALS,
                     FALLBACK_AWAY_GOALS,
                     team_ratings[team_id],
+                    recent_form_decay,
                 )
             ],
             "home_stats": [
@@ -466,6 +754,7 @@ def build_training_data(
                     FALLBACK_HOME_GOALS,
                     FALLBACK_AWAY_GOALS,
                     team_ratings[team_id],
+                    recent_form_decay,
                 )
             ],
             "away_stats": [
@@ -476,12 +765,14 @@ def build_training_data(
                     FALLBACK_HOME_GOALS,
                     FALLBACK_AWAY_GOALS,
                     team_ratings[team_id],
+                    recent_form_decay,
                 )
             ],
             "matches": len(history),
             "home_matches": sum(match["venue"] == "home" for match in history),
             "away_matches": sum(match["venue"] == "away" for match in history),
             "recent_goal_stats": _recent_goal_stats(history),
+            "recent_matches": list(history),
             "stats_matches": sum(
                 any(
                     match.get(field) is not None
@@ -527,11 +818,23 @@ def build_training_data(
 
 
 def _poisson_baseline(features: list[float]) -> tuple[float, float]:
-    away_offset = (len(features) - 2) // 2
+    away_offset = (
+        len(TEAM_FEATURE_NAMES)
+        if len(features) == len(FEATURE_NAMES)
+        else (len(features) - 2) // 2
+    )
     league_home = max(features[-2], 0.2)
     league_away = max(features[-1], 0.2)
-    home_goals = features[0] * features[away_offset + 1] / league_home
-    away_goals = features[away_offset] * features[1] / league_away
+    if len(features) == len(FEATURE_NAMES):
+        home_goals_for = TEAM_FEATURE_NAMES.index("goals_for_10")
+        home_goals_against = TEAM_FEATURE_NAMES.index("goals_against_10")
+        away_goals_for = away_offset + home_goals_for
+        away_goals_against = away_offset + home_goals_against
+    else:
+        home_goals_for, home_goals_against = 0, 1
+        away_goals_for, away_goals_against = away_offset, away_offset + 1
+    home_goals = features[home_goals_for] * features[away_goals_against] / league_home
+    away_goals = features[away_goals_for] * features[home_goals_against] / league_away
     return max(0.2, min(home_goals, 4.5)), max(0.2, min(away_goals, 4.5))
 
 
@@ -843,17 +1146,69 @@ def _export_tree(estimator: Any) -> dict[str, list[Any]]:
 def train_and_export(
     matches: list[dict[str, Any]],
     training_seasons: tuple[int, ...] = TRAINING_SEASONS,
+    recent_form_decay: float = DEFAULT_RECENT_FORM_DECAY,
 ) -> dict[str, Any]:
-    rows, current_state = build_training_data(matches, training_seasons)
+    rows, current_state = build_training_data(
+        matches,
+        training_seasons,
+        recent_form_decay,
+    )
     models, validation, blend_weights = _fit_forests(rows)
     training_dates = [row["kickoff"] for row in rows]
+    export_teams = {
+        team_id: {
+            name: value
+            for name, value in team.items()
+            if name != "recent_matches"
+        }
+        for team_id, team in current_state["teams"].items()
+    }
+    serialized_history = json.dumps(
+        {
+            team_id: team["recent_matches"]
+            for team_id, team in current_state["teams"].items()
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    TEAM_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary_history_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            suffix=".tmp",
+            prefix="team-history-",
+            dir=TEAM_HISTORY_PATH.parent,
+            delete=False,
+        ) as temporary_file:
+            temporary_history_path = Path(temporary_file.name)
+            temporary_file.write(serialized_history)
+        temporary_history_path.replace(TEAM_HISTORY_PATH)
+        temporary_history_path = None
+    finally:
+        if temporary_history_path is not None:
+            temporary_history_path.unlink(missing_ok=True)
     payload = {
-        "version": "espn-hybrid-" + "-".join(map(str, training_seasons)) + "-v2",
+        "version": "espn-hybrid-" + "-".join(map(str, training_seasons)) + "-v5",
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "training_seasons": list(training_seasons),
         "training_matches": len(rows),
         "data_through": max(match["kickoff"] for match in matches)[:10],
         "team_window": TEAM_WINDOW,
+        "team_history_window": TEAM_HISTORY_WINDOW,
+        "team_feature_windows": list(TEAM_FEATURE_WINDOWS),
+        "team_feature_count": len(TEAM_FEATURE_NAMES),
+        "team_feature_names": list(TEAM_FEATURE_NAMES),
+        "match_context_feature_names": list(MATCH_CONTEXT_FEATURE_NAMES),
+        "recent_form_decay": recent_form_decay,
+        "xg_training_matches": sum(
+            match["season_year"] in training_seasons
+            and match["home_stats"].get("xg") is not None
+            and match["away_stats"].get("xg") is not None
+            for match in matches
+        ),
         "features": list(FEATURE_NAMES),
         "validation": validation,
         "blend_weights": blend_weights,
@@ -867,7 +1222,7 @@ def train_and_export(
                 4,
             ),
         },
-        "teams": current_state["teams"],
+        "teams": export_teams,
         "leagues": current_state["leagues"],
         "forests": models,
     }
@@ -914,9 +1269,17 @@ def main() -> None:
         default=",".join(map(str, TRAINING_SEASONS)),
         help="Comma-separated ESPN season years used for training.",
     )
+    parser.add_argument(
+        "--recent-form-decay",
+        type=float,
+        default=DEFAULT_RECENT_FORM_DECAY,
+        help="Per-match decay factor for exponentially weighted recent form (0, 1].",
+    )
     args = parser.parse_args()
     if args.max_workers < 1 or args.max_workers > 12:
         parser.error("--max-workers must be between 1 and 12")
+    if not 0 < args.recent_form_decay <= 1:
+        parser.error("--recent-form-decay must be greater than 0 and at most 1")
 
     training_seasons = tuple(sorted({int(year) for year in args.seasons.split(",")}))
     if len(training_seasons) < 3:
@@ -1002,7 +1365,7 @@ def main() -> None:
     if not matches:
         raise RuntimeError("ESPN history collection returned no completed matches.")
 
-    payload = train_and_export(matches, training_seasons)
+    payload = train_and_export(matches, training_seasons, args.recent_form_decay)
     logging.info(
         "Exported %s from %s matches to %s",
         payload["version"],
