@@ -42,7 +42,7 @@ jobs:
             ${{ runner.os }}-espn-player-snapshots-
 
       - name: Install training dependencies
-        run: python -m pip install numpy requests scikit-learn
+        run: python -m pip install numpy requests scikit-learn beautifulsoup4
 
       - name: Train and export model
         id: train
