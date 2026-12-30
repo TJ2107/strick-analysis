@@ -425,6 +425,24 @@
   font-size: 0.75rem;
 }
 
+.training-quality {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(118, 227, 202, 0.12);
+}
+
+.training-quality strong {
+  display: block;
+  color: #b6f1e2;
+  font-size: 0.75rem;
+}
+
+.training-quality p {
+  color: #a1afac;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
 .training-notification-button {
   flex: 0 0 auto;
   min-height: 32px;

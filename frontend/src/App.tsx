@@ -288,8 +288,65 @@ interface ModelTrainingStatus {
   model_version: string | null
   data_through: string | null
   training_matches: number | null
+  model_validation?: ModelValidation | null
+  snapshot_collection_status?: 'success' | 'failure' | 'skipped'
+  player_validation?: PlayerValidation | null
   data_collection?: TrainingDataCollection | null
   message: string
+}
+
+interface GoalValidationMetrics {
+  mae: number
+  rmse: number
+  poisson_baseline_mae: number
+}
+
+interface MarketValidationMetrics {
+  brier_1x2: number
+  brier_over_2_5: number
+  brier_btts: number
+}
+
+interface ModelValidation {
+  validation_matches: number
+  validation_from: string
+  hybrid: {
+    home: GoalValidationMetrics
+    away: GoalValidationMetrics
+    markets: MarketValidationMetrics
+  }
+  poisson_baseline: {
+    markets: MarketValidationMetrics
+  }
+}
+
+interface SnapshotForecastMetrics {
+  matches: number
+  goal_mae: number
+  goal_rmse: number
+  brier_1x2: number
+  brier_over_2_5: number
+  brier_btts: number
+}
+
+interface PlayerValidation {
+  generated_at: string
+  upcoming_fixtures_scanned: number
+  pre_match_snapshots_written: number
+  completed_snapshots_updated: number
+  collection_errors: number
+  evaluation: {
+    status: 'collecting' | 'evaluated'
+    labeled_pre_match_snapshots: number
+    training_matches: number
+    holdout_matches: number
+    minimum_training_matches: number
+    minimum_holdout_matches: number
+    baseline: SnapshotForecastMetrics | null
+    player_candidate: SnapshotForecastMetrics | null
+    improved_metrics?: string[]
+    decision: string
+  }
 }
 
 interface TrainingDataCollection {
@@ -301,11 +358,97 @@ interface TrainingDataCollection {
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+const DISMISSED_TRAINING_STATUS_KEY = 'strick-analysis-dismissed-training-status'
+
+function isGoalValidationMetrics(value: unknown): value is GoalValidationMetrics {
+  if (typeof value !== 'object' || value === null) return false
+  const metrics = value as Partial<GoalValidationMetrics>
+  return (
+    typeof metrics.mae === 'number'
+    && typeof metrics.rmse === 'number'
+    && typeof metrics.poisson_baseline_mae === 'number'
+  )
+}
+
+function isMarketValidationMetrics(value: unknown): value is MarketValidationMetrics {
+  if (typeof value !== 'object' || value === null) return false
+  const metrics = value as Partial<MarketValidationMetrics>
+  return (
+    typeof metrics.brier_1x2 === 'number'
+    && typeof metrics.brier_over_2_5 === 'number'
+    && typeof metrics.brier_btts === 'number'
+  )
+}
+
+function isModelValidation(value: unknown): value is ModelValidation {
+  if (typeof value !== 'object' || value === null) return false
+  const validation = value as Partial<ModelValidation>
+  return (
+    typeof validation.validation_matches === 'number'
+    && typeof validation.validation_from === 'string'
+    && typeof validation.hybrid === 'object'
+    && validation.hybrid !== null
+    && isGoalValidationMetrics(validation.hybrid.home)
+    && isGoalValidationMetrics(validation.hybrid.away)
+    && isMarketValidationMetrics(validation.hybrid.markets)
+    && typeof validation.poisson_baseline === 'object'
+    && validation.poisson_baseline !== null
+    && isMarketValidationMetrics(validation.poisson_baseline.markets)
+  )
+}
+
+function isSnapshotForecastMetrics(value: unknown): value is SnapshotForecastMetrics {
+  if (typeof value !== 'object' || value === null) return false
+  const metrics = value as Partial<SnapshotForecastMetrics>
+  return (
+    typeof metrics.matches === 'number'
+    && typeof metrics.goal_mae === 'number'
+    && typeof metrics.goal_rmse === 'number'
+    && typeof metrics.brier_1x2 === 'number'
+    && typeof metrics.brier_over_2_5 === 'number'
+    && typeof metrics.brier_btts === 'number'
+  )
+}
+
+function isPlayerValidation(value: unknown): value is PlayerValidation {
+  if (typeof value !== 'object' || value === null) return false
+  const report = value as Partial<PlayerValidation>
+  const evaluation = report.evaluation
+  if (typeof evaluation !== 'object' || evaluation === null) return false
+  const improvedMetrics = evaluation.improved_metrics
+  return (
+    typeof report.generated_at === 'string'
+    && typeof report.upcoming_fixtures_scanned === 'number'
+    && typeof report.pre_match_snapshots_written === 'number'
+    && typeof report.completed_snapshots_updated === 'number'
+    && typeof report.collection_errors === 'number'
+    && (evaluation.status === 'collecting' || evaluation.status === 'evaluated')
+    && typeof evaluation.labeled_pre_match_snapshots === 'number'
+    && typeof evaluation.training_matches === 'number'
+    && typeof evaluation.holdout_matches === 'number'
+    && typeof evaluation.minimum_training_matches === 'number'
+    && typeof evaluation.minimum_holdout_matches === 'number'
+    && (evaluation.baseline === null || isSnapshotForecastMetrics(evaluation.baseline))
+    && (
+      evaluation.player_candidate === null
+      || isSnapshotForecastMetrics(evaluation.player_candidate)
+    )
+    && (
+      improvedMetrics === undefined
+      || (
+        Array.isArray(improvedMetrics)
+        && improvedMetrics.every((metric) => typeof metric === 'string')
+      )
+    )
+    && typeof evaluation.decision === 'string'
+  )
+}
 
 function isModelTrainingStatus(value: unknown): value is ModelTrainingStatus {
   if (typeof value !== 'object' || value === null) return false
   const status = value as Partial<ModelTrainingStatus>
   const collection = status.data_collection
+  const snapshotCollectionStatus = status.snapshot_collection_status
   const validCollection = collection === undefined
     || collection === null
     || (
@@ -321,12 +464,27 @@ function isModelTrainingStatus(value: unknown): value is ModelTrainingStatus {
       && collection.completed_matches_by_season !== null
       && Object.values(collection.completed_matches_by_season).every(Number.isInteger)
     )
+  const validSnapshotCollectionStatus = snapshotCollectionStatus === undefined
+    || snapshotCollectionStatus === 'success'
+    || snapshotCollectionStatus === 'failure'
+    || snapshotCollectionStatus === 'skipped'
   return (
     (status.status === 'never' || status.status === 'success' || status.status === 'failure')
     && (status.completed_at === null || typeof status.completed_at === 'string')
     && (status.model_version === null || typeof status.model_version === 'string')
     && (status.data_through === null || typeof status.data_through === 'string')
     && (status.training_matches === null || typeof status.training_matches === 'number')
+    && (
+      status.model_validation === undefined
+      || status.model_validation === null
+      || isModelValidation(status.model_validation)
+    )
+    && validSnapshotCollectionStatus
+    && (
+      status.player_validation === undefined
+      || status.player_validation === null
+      || isPlayerValidation(status.player_validation)
+    )
     && validCollection
     && typeof status.message === 'string'
   )
@@ -656,6 +814,29 @@ function trainingDate(value: string | null) {
   }).format(date)} UTC`
 }
 
+function trainingNotificationTitle(status: ModelTrainingStatus) {
+  if (status.status === 'failure') return 'Échec de l’entraînement du modèle'
+  if (status.snapshot_collection_status === 'failure') {
+    return 'Collecte qualité des joueurs en échec'
+  }
+  return 'Entraînement du modèle terminé'
+}
+
+function trainingNotificationSummary(status: ModelTrainingStatus) {
+  if (status.status === 'failure') return status.message
+
+  const validation = status.model_validation
+  const quality = validation
+    ? `MAE holdout ${validation.hybrid.home.mae.toFixed(2)} domicile / ${validation.hybrid.away.mae.toFixed(2)} extérieur sur ${validation.validation_matches.toLocaleString('fr-FR')} matchs.`
+    : 'Rapport qualité indisponible.'
+  const snapshotMessage = status.snapshot_collection_status === 'failure'
+    ? ' Collecte des snapshots joueurs en échec.'
+    : status.player_validation
+      ? ` Snapshots joueurs : ${status.player_validation.evaluation.labeled_pre_match_snapshots.toLocaleString('fr-FR')} étiquetés, ${status.player_validation.evaluation.status === 'evaluated' ? 'évaluation disponible' : 'collecte en cours'}.`
+      : ''
+  return `${status.model_version ?? 'Modèle actualisé'} · ${quality}${snapshotMessage}`
+}
+
 function formOutcomes(form?: string) {
   const outcomes: Record<string, { label: string; tone: string; title: string }> = {
     W: { label: 'V', tone: 'win', title: 'Victoire' },
@@ -777,6 +958,7 @@ function App() {
   const [trainingStatus, setTrainingStatus] = useState<ModelTrainingStatus | null>(null)
   const [trainingStatusError, setTrainingStatusError] = useState('')
   const [trainingNotice, setTrainingNotice] = useState<ModelTrainingStatus | null>(null)
+  const dismissedTrainingAt = useRef<string | null>(null)
   const [sharingAnalyses, setSharingAnalyses] = useState(false)
   const [analysisSocialOptionsOpen, setAnalysisSocialOptionsOpen] = useState(false)
   const [shareFeedback, setShareFeedback] = useState('')
@@ -895,6 +1077,21 @@ function App() {
       console.error('Impossible d’activer les notifications navigateur.', notificationError)
       setTrainingStatusError('Impossible d’activer les notifications navigateur.')
     }
+  }
+
+  function dismissTrainingNotice() {
+    if (trainingNotice?.completed_at) {
+      dismissedTrainingAt.current = trainingNotice.completed_at
+      try {
+        window.localStorage.setItem(
+          DISMISSED_TRAINING_STATUS_KEY,
+          trainingNotice.completed_at,
+        )
+      } catch (storageError) {
+        console.error('Impossible d’enregistrer la fermeture de la notification.', storageError)
+      }
+    }
+    setTrainingNotice(null)
   }
 
   function getShareMatches() {
@@ -1089,6 +1286,13 @@ function App() {
     let active = true
     let requestPending = false
     let previousCompletedAt: string | null = null
+    try {
+      dismissedTrainingAt.current = window.localStorage.getItem(
+        DISMISSED_TRAINING_STATUS_KEY,
+      )
+    } catch (storageError) {
+      console.error('Impossible de lire l’état de la notification d’entraînement.', storageError)
+    }
 
     const updateTrainingStatus = async () => {
       if (requestPending) return
@@ -1099,18 +1303,16 @@ function App() {
         setTrainingStatus(status)
         setTrainingStatusError('')
 
+        if (status.completed_at && status.completed_at !== dismissedTrainingAt.current) {
+          setTrainingNotice(status)
+        }
         if (previousCompletedAt && status.completed_at
           && previousCompletedAt !== status.completed_at) {
-          setTrainingNotice(status)
           if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
             new Notification(
-              status.status === 'success'
-                ? 'Entraînement du modèle terminé'
-                : 'Échec de l’entraînement du modèle',
+              trainingNotificationTitle(status),
               {
-                body: status.status === 'success'
-                  ? `${status.model_version ?? 'Modèle mis à jour'} · données jusqu’au ${status.data_through ?? 'date inconnue'}.`
-                  : status.message,
+                body: trainingNotificationSummary(status),
                 icon: '/icons/icon-192.png',
               },
             )
@@ -1429,6 +1631,61 @@ function App() {
                       : ''}
                   </small>
                 )}
+                {trainingStatus.status === 'success' && trainingStatus.model_validation && (
+                  <div className="training-quality">
+                    <strong>
+                      Qualité hors échantillon ·{' '}
+                      {trainingStatus.model_validation.validation_matches.toLocaleString('fr-FR')} matchs
+                    </strong>
+                    <small>
+                      MAE buts domicile {trainingStatus.model_validation.hybrid.home.mae.toFixed(2)}
+                      {' (Poisson '}
+                      {trainingStatus.model_validation.hybrid.home.poisson_baseline_mae.toFixed(2)}
+                      {') · extérieur '}
+                      {trainingStatus.model_validation.hybrid.away.mae.toFixed(2)}
+                      {' (Poisson '}
+                      {trainingStatus.model_validation.hybrid.away.poisson_baseline_mae.toFixed(2)}
+                      {') · Brier 1N2 '}
+                      {trainingStatus.model_validation.hybrid.markets.brier_1x2.toFixed(3)}
+                    </small>
+                  </div>
+                )}
+                {trainingStatus.player_validation && (
+                  <div className="training-quality">
+                    <strong>
+                      Validation joueurs ·{' '}
+                      {trainingStatus.player_validation.evaluation.status === 'evaluated'
+                        ? 'comparaison temporelle disponible'
+                        : 'collecte en cours'}
+                    </strong>
+                    <small>
+                      {trainingStatus.player_validation.evaluation.labeled_pre_match_snapshots.toLocaleString('fr-FR')}
+                      {' snapshots terminés · entraînement '}
+                      {trainingStatus.player_validation.evaluation.training_matches.toLocaleString('fr-FR')}
+                      {' / holdout '}
+                      {trainingStatus.player_validation.evaluation.holdout_matches.toLocaleString('fr-FR')}
+                      {' · '}
+                      {trainingStatus.player_validation.collection_errors} erreur(s) de collecte
+                    </small>
+                    {trainingStatus.player_validation.evaluation.player_candidate && (
+                      <small>
+                        Candidat · MAE buts{' '}
+                        {trainingStatus.player_validation.evaluation.player_candidate.goal_mae.toFixed(2)}
+                        {' · Brier 1N2 '}
+                        {trainingStatus.player_validation.evaluation.player_candidate.brier_1x2.toFixed(3)}
+                        {trainingStatus.player_validation.evaluation.improved_metrics
+                          ? ` · métriques améliorées : ${trainingStatus.player_validation.evaluation.improved_metrics.length}`
+                          : ''}
+                      </small>
+                    )}
+                    <small>{trainingStatus.player_validation.evaluation.decision}</small>
+                  </div>
+                )}
+                {trainingStatus.snapshot_collection_status === 'failure' && (
+                  <small className="training-data-warning">
+                    L’entraînement du modèle a réussi, mais la collecte/validation joueurs a échoué.
+                  </small>
+                )}
                 {trainingStatus.status !== 'never' && trainingStatus.data_collection && (
                   <small>
                     Saisons {trainingStatus.status === 'success' ? 'apprises' : 'demandées'} :{' '}
@@ -1451,7 +1708,7 @@ function App() {
                 {trainingStatus.status === 'success'
                   && (trainingStatus.data_collection?.failed_scoreboards ?? 0) > 0 && (
                     <small className="training-data-warning">
-                      Entraînement terminé avec une couverture ESPN partielle ; vérifiez le rapport Actions.
+                      Entraînement terminé avec une couverture ESPN partielle.
                     </small>
                   )}
               </div>
@@ -1474,21 +1731,13 @@ function App() {
           {trainingNotice && (
             <div className={`training-notification ${trainingNotice.status}`} role="alert">
               <div>
-                <strong>
-                  {trainingNotice.status === 'success'
-                    ? 'Nouvel entraînement terminé'
-                    : 'Échec du nouvel entraînement'}
-                </strong>
-                <p>
-                  {trainingNotice.status === 'success'
-                    ? `${trainingNotice.model_version ?? 'Modèle actualisé'} · données jusqu’au ${coverageDate(trainingNotice.data_through)}.`
-                    : trainingNotice.message}
-                </p>
+                <strong>{trainingNotificationTitle(trainingNotice)}</strong>
+                <p>{trainingNotificationSummary(trainingNotice)}</p>
               </div>
               <button
                 type="button"
                 aria-label="Fermer la notification"
-                onClick={() => setTrainingNotice(null)}
+                onClick={dismissTrainingNotice}
               >
                 ×
               </button>

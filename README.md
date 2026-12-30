@@ -192,6 +192,14 @@ BTTS). Le découpage est chronologique, et toute observation capturée après le
 coup d'envoi est exclue. Tant que le seuil n'est pas atteint, le statut reste
 « collecting »; même après évaluation, le candidat ne remplace pas
 automatiquement le modèle actif.
+Le bandeau d'entraînement de l'application affiche aussi les métriques du holdout
+chronologique du modèle actif (MAE des buts et Brier) ainsi que l'avancement et,
+si les seuils sont atteints, les résultats du candidat joueurs. Une notification
+dans l'application signale chaque nouveau rapport jusqu'à sa fermeture; si les
+notifications du navigateur sont autorisées, les mises à jour reçues pendant que
+l'application est ouverte peuvent également déclencher une notification système.
+Une erreur de collecte des snapshots est distinguée d'un échec d'entraînement du
+modèle.
 
 L'archive de snapshots est conservée dans le cache GitHub Actions, réutilisé par
 le workflow quotidien, et non dans le dépôt. Ce mécanisme permet de commencer la
