@@ -1,9 +1,151 @@
 {
   "status": "success",
-  "completed_at": "2026-12-30T04:10:26+00:00",
+  "completed_at": "2026-12-30T07:22:04+00:00",
   "model_version": "espn-hybrid-2023-2024-2025-2026-v5",
   "data_through": "2026-12-29",
   "training_matches": 102033,
+  "model_validation": {
+    "train_matches": 71422,
+    "calibration_matches": 15304,
+    "validation_matches": 15307,
+    "validation_competitions": 144,
+    "calibration_from": "2025-12-08",
+    "validation_from": "2026-08-10",
+    "calibrated_ml_weights": {
+      "home": 0.9,
+      "away": 0.9
+    },
+    "random_forest": {
+      "home": {
+        "mae": 1.0627,
+        "rmse": 1.3925,
+        "poisson_baseline_mae": 1.1579
+      },
+      "away": {
+        "mae": 0.939,
+        "rmse": 1.2411,
+        "poisson_baseline_mae": 1.1781
+      },
+      "markets": {
+        "brier_over_2_5": 0.2392,
+        "brier_btts": 0.2493,
+        "brier_1x2": 0.1958
+      }
+    },
+    "hybrid": {
+      "home": {
+        "mae": 1.0597,
+        "rmse": 1.3944,
+        "poisson_baseline_mae": 1.1579
+      },
+      "away": {
+        "mae": 0.9448,
+        "rmse": 1.2387,
+        "poisson_baseline_mae": 1.1781
+      },
+      "markets": {
+        "brier_over_2_5": 0.2385,
+        "brier_btts": 0.2488,
+        "brier_1x2": 0.1962
+      }
+    },
+    "poisson_baseline": {
+      "home": {
+        "mae": 1.1579,
+        "rmse": 1.5564,
+        "poisson_baseline_mae": 1.1579
+      },
+      "away": {
+        "mae": 1.1781,
+        "rmse": 1.5095,
+        "poisson_baseline_mae": 1.1781
+      },
+      "markets": {
+        "brier_over_2_5": 0.2704,
+        "brier_btts": 0.2692,
+        "brier_1x2": 0.2328
+      }
+    }
+  },
+  "snapshot_collection_status": "success",
+  "player_validation": {
+    "generated_at": "2026-12-30T07:21:28+00:00",
+    "upcoming_fixtures_scanned": 45,
+    "pre_match_snapshots_written": 45,
+    "completed_snapshots_updated": 0,
+    "collection_errors": 0,
+    "evaluation": {
+      "status": "collecting",
+      "labeled_pre_match_snapshots": 0,
+      "excluded_invalid_or_post_match_snapshots": 45,
+      "training_matches": 0,
+      "holdout_matches": 0,
+      "minimum_training_matches": 300,
+      "minimum_holdout_matches": 100,
+      "baseline_model_versions": [],
+      "feature_names": [
+        "baseline_expected_home_goals",
+        "baseline_expected_away_goals",
+        "home_roster_players",
+        "home_players_used",
+        "home_team_matches",
+        "home_appearances_per_team_match",
+        "home_substitute_appearances_per_team_match",
+        "home_goals_per_team_match",
+        "home_assists_per_team_match",
+        "home_shots_per_team_match",
+        "home_shots_on_target_per_team_match",
+        "home_fouls_committed_per_team_match",
+        "home_fouls_suffered_per_team_match",
+        "home_yellow_cards_per_team_match",
+        "home_red_cards_per_team_match",
+        "home_saves_per_team_match",
+        "home_goals_conceded_per_team_match",
+        "home_appearances_coverage",
+        "home_substitute_appearances_coverage",
+        "home_goals_coverage",
+        "home_assists_coverage",
+        "home_shots_coverage",
+        "home_shots_on_target_coverage",
+        "home_fouls_committed_coverage",
+        "home_fouls_suffered_coverage",
+        "home_yellow_cards_coverage",
+        "home_red_cards_coverage",
+        "home_saves_coverage",
+        "home_goals_conceded_coverage",
+        "away_roster_players",
+        "away_players_used",
+        "away_team_matches",
+        "away_appearances_per_team_match",
+        "away_substitute_appearances_per_team_match",
+        "away_goals_per_team_match",
+        "away_assists_per_team_match",
+        "away_shots_per_team_match",
+        "away_shots_on_target_per_team_match",
+        "away_fouls_committed_per_team_match",
+        "away_fouls_suffered_per_team_match",
+        "away_yellow_cards_per_team_match",
+        "away_red_cards_per_team_match",
+        "away_saves_per_team_match",
+        "away_goals_conceded_per_team_match",
+        "away_appearances_coverage",
+        "away_substitute_appearances_coverage",
+        "away_goals_coverage",
+        "away_assists_coverage",
+        "away_shots_coverage",
+        "away_shots_on_target_coverage",
+        "away_fouls_committed_coverage",
+        "away_fouls_suffered_coverage",
+        "away_yellow_cards_coverage",
+        "away_red_cards_coverage",
+        "away_saves_coverage",
+        "away_goals_conceded_coverage"
+      ],
+      "baseline": null,
+      "player_candidate": null,
+      "decision": "Insufficient de snapshots pré-match terminés pour un test temporel."
+    }
+  },
   "data_collection": {
     "calendar_years": [
       2022,
