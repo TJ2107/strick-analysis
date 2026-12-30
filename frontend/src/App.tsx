@@ -4,7 +4,12 @@ import { getLocalDateKey, matchesDate, matchesPeriod, type MatchPeriod } from '.
 import { getPredictionFilterOptions, matchesPrediction } from './prediction-filters'
 import { buildCompetitionOptions } from './league-options'
 import { ESPN_LEAGUE_CATALOG } from './espn-league-catalog'
-import { isWinningRecommendation } from './match-result'
+import {
+  aggregateRecommendationOutcomes,
+  formatOutcomePeriod,
+  isWinningRecommendation,
+  type OutcomeGranularity,
+} from './match-result'
 import { createAnalysisWorkbook, type AnalysisExportMatch } from './analysis-export'
 import {
   createAnalysisCardFiles,
@@ -937,6 +942,7 @@ function App() {
   const [historyMatches, setHistoryMatches] = useState<Match[]>([])
   const [historyMetrics, setHistoryMetrics] = useState<PredictionMetrics | null>(null)
   const [resultSync, setResultSync] = useState<ResultSync | null>(null)
+  const [outcomeGranularity, setOutcomeGranularity] = useState<OutcomeGranularity>('day')
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [historySearch, setHistorySearch] = useState('')
@@ -1494,6 +1500,21 @@ function App() {
         .includes(query),
     )
   }, [historyMatches, historySearch])
+
+  const historyOutcomeCounts = useMemo(
+    () => aggregateRecommendationOutcomes(historyMatches, outcomeGranularity),
+    [historyMatches, outcomeGranularity],
+  )
+  const historyOutcomeTotals = useMemo(
+    () => historyOutcomeCounts.reduce(
+      (totals, period) => ({
+        won: totals.won + period.won,
+        lost: totals.lost + period.lost,
+      }),
+      { won: 0, lost: 0 },
+    ),
+    [historyOutcomeCounts],
+  )
 
   const averageConfidence = matches.length
     ? matches.reduce((total, match) => total + (Number(match.confidence) || 0), 0) /
@@ -2230,6 +2251,76 @@ function App() {
                 <span>{historyMatches.length.toString().padStart(2, '0')}</span>
                 <span>ARCHIVÉS</span>
               </div>
+            </div>
+
+            <div className="history-outcome-summary">
+              <div className="history-outcome-heading">
+                <div>
+                  <div className="eyebrow">PRONOSTICS RÉUSSIS / ÉCHOUÉS</div>
+                  <p>
+                    {historyOutcomeTotals.won.toLocaleString('fr-FR')} réussis
+                    {' · '}
+                    {historyOutcomeTotals.lost.toLocaleString('fr-FR')} échoués
+                    {' · '}
+                    {(
+                      historyOutcomeTotals.won + historyOutcomeTotals.lost
+                    ).toLocaleString('fr-FR')} pronostics évalués
+                  </p>
+                </div>
+                <label className="history-outcome-granularity">
+                  <span>Regrouper par</span>
+                  <select
+                    aria-label="Regrouper les résultats par période"
+                    value={outcomeGranularity}
+                    onChange={(event) =>
+                      setOutcomeGranularity(event.target.value as OutcomeGranularity)}
+                  >
+                    <option value="day">Jour</option>
+                    <option value="week">Semaine</option>
+                    <option value="month">Mois</option>
+                  </select>
+                </label>
+              </div>
+
+              {historyOutcomeCounts.length ? (
+                <div className="history-outcome-table-wrap">
+                  <table className="history-outcome-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Période</th>
+                        <th scope="col">Réussis</th>
+                        <th scope="col">Échoués</th>
+                        <th scope="col">Total</th>
+                        <th scope="col">Taux de réussite</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historyOutcomeCounts.map((period) => {
+                        const total = period.won + period.lost
+                        return (
+                          <tr key={period.period}>
+                            <th scope="row">
+                              {formatOutcomePeriod(period.period, outcomeGranularity)}
+                            </th>
+                            <td className="history-outcome-won">{period.won}</td>
+                            <td className="history-outcome-lost">{period.lost}</td>
+                            <td>{total}</td>
+                            <td>{Math.round((period.won / total) * 100)} %</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="history-outcome-empty">
+                  Aucun pronostic terminé avec un résultat exploitable.
+                </p>
+              )}
+              <p className="history-outcome-note">
+                Seuls les matchs terminés avec un score final et un type de pronostic reconnu sont comptés.
+                Les matchs à venir, reportés et annulés sont exclus.
+              </p>
             </div>
 
             <div className="history-evaluation" aria-label="Évaluation des pronostics">
