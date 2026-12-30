@@ -21,6 +21,7 @@ import {
 import { SocialShareActions } from './SocialShareActions'
 import { StacksPanel } from './StacksPanel'
 import { AuthControl } from './AuthControl'
+import { FAQSection } from './FAQSection'
 import './App.css'
 
 interface Match {
@@ -963,6 +964,7 @@ function App() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
   const [trainingStatus, setTrainingStatus] = useState<ModelTrainingStatus | null>(null)
   const [trainingStatusError, setTrainingStatusError] = useState('')
+  const [trainingDetailsOpen, setTrainingDetailsOpen] = useState(false)
   const [trainingNotice, setTrainingNotice] = useState<ModelTrainingStatus | null>(null)
   const dismissedTrainingAt = useRef<string | null>(null)
   const [sharingAnalyses, setSharingAnalyses] = useState(false)
@@ -1577,6 +1579,10 @@ function App() {
             <span className="nav-icon">▤</span>
             <span>Stacks</span>
           </a>
+          <a className="nav-item" href="#faq" aria-label="FAQ et aide">
+            <span className="nav-icon">?</span>
+            <span>FAQ</span>
+          </a>
         </nav>
 
         <div className="sidebar-spacer" />
@@ -1637,13 +1643,28 @@ function App() {
             </aside>
           ) : trainingStatus && (
             <aside className={`training-status ${trainingStatus.status}`} role="status">
-              <div className="training-status-copy">
-                <span className="training-status-label">ENTRAÎNEMENT QUOTIDIEN · 00:00 UTC</span>
-                <p>
-                  {trainingStatus.status === 'never'
-                    ? trainingStatus.message
-                    : `${trainingStatus.status === 'success' ? 'Dernier entraînement réussi' : 'Dernier entraînement en échec'} · ${trainingDate(trainingStatus.completed_at)}`}
-                </p>
+              <div className="training-status-header">
+                <div className="training-status-copy">
+                  <span className="training-status-label">ENTRAÎNEMENT QUOTIDIEN · UTC</span>
+                  <p>
+                    {trainingStatus.status === 'never'
+                      ? trainingStatus.message
+                      : `${trainingStatus.status === 'success' ? 'Dernier entraînement réussi' : 'Dernier entraînement en échec'} · ${trainingDate(trainingStatus.completed_at)}`}
+                  </p>
+                </div>
+                <button
+                  className="training-status-toggle"
+                  type="button"
+                  aria-expanded={trainingDetailsOpen}
+                  aria-controls="training-status-details"
+                  onClick={() => setTrainingDetailsOpen((open) => !open)}
+                >
+                  {trainingDetailsOpen ? 'Réduire' : 'Détails'}
+                  <span aria-hidden="true">{trainingDetailsOpen ? '−' : '+'}</span>
+                </button>
+              </div>
+              {trainingDetailsOpen && (
+                <div className="training-status-details" id="training-status-details">
                 {trainingStatus.status === 'success' && (
                   <small>
                     {trainingStatus.model_version} · données jusqu’au {coverageDate(trainingStatus.data_through)}
@@ -1732,7 +1753,6 @@ function App() {
                       Entraînement terminé avec une couverture ESPN partielle.
                     </small>
                   )}
-              </div>
               {notificationPermission === 'default' && (
                 <button
                   className="training-notification-button"
@@ -1746,6 +1766,8 @@ function App() {
                 <small className="training-notification-hint">
                   Notifications bloquées dans les paramètres du navigateur
                 </small>
+              )}
+                </div>
               )}
             </aside>
           )}
@@ -2583,6 +2605,8 @@ function App() {
               </div>
             )}
           </section>
+
+          <FAQSection />
 
           <footer className="page-footer">
             <span>STRICK ANALYSIS <span className="footer-separator">·</span> ANALYSE DE MATCHS</span>

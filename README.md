@@ -120,6 +120,10 @@ npm run dev
    rencontres auprès d'ESPN, relance l'analyse et met à jour le CSV des
    résultats.
 
+La navigation **FAQ** regroupe des réponses consultables sur les pronostics
+`NO BET`, les probabilités et indices de confiance, les données ESPN,
+l'historique et les principales fonctions du tableau de bord.
+
 Le calendrier de la section **Calendrier & prévisions** permet aussi de choisir
 une date à partir d'aujourd'hui et de demander son analyse à ESPN. La recherche
 ciblée tient compte du fuseau horaire du navigateur et ne remplace pas le
@@ -199,7 +203,8 @@ dans l'application signale chaque nouveau rapport jusqu'à sa fermeture; si les
 notifications du navigateur sont autorisées, les mises à jour reçues pendant que
 l'application est ouverte peuvent également déclencher une notification système.
 Une erreur de collecte des snapshots est distinguée d'un échec d'entraînement du
-modèle.
+modèle. Le bandeau est replié par défaut pour laisser le centre d'analyse visible;
+le bouton « Détails » permet de consulter les métriques et de le replier à nouveau.
 
 L'archive de snapshots est conservée dans le cache GitHub Actions, réutilisé par
 le workflow quotidien, et non dans le dépôt. Ce mécanisme permet de commencer la

@@ -379,12 +379,10 @@
 }
 
 .training-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  display: grid;
+  gap: 0;
   margin: 18px 0 0;
-  padding: 13px 15px;
+  padding: 10px 14px;
   border: 1px solid rgba(118, 227, 202, 0.18);
   border-radius: 8px;
   background: rgba(118, 227, 202, 0.055);
@@ -406,6 +404,13 @@
   min-width: 0;
 }
 
+.training-status-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
 .training-status-label {
   color: #84958f;
   font-family: var(--mono);
@@ -414,8 +419,38 @@
 }
 
 .training-status p {
-  margin: 5px 0 0;
+  margin: 3px 0 0;
   font-size: 0.8100rem;
+}
+
+.training-status-toggle {
+  display: inline-flex;
+  min-height: 32px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid rgba(118, 227, 202, 0.22);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.training-status-toggle:hover {
+  background: rgba(118, 227, 202, 0.08);
+}
+
+.training-status-toggle span {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.training-status-details {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 .training-status small {
@@ -807,6 +842,89 @@
 .matches-section {
   padding-top: 39px;
   scroll-margin-top: 86px;
+}
+
+.faq-search {
+  width: min(520px, 100%);
+  margin-top: 18px;
+}
+
+.faq-categories {
+  display: grid;
+  gap: 22px;
+  margin-top: 22px;
+}
+
+.faq-category h3 {
+  margin: 0 0 9px;
+  color: #aab9b4;
+  font-size: 0.87rem;
+  font-weight: 500;
+}
+
+.faq-list {
+  display: grid;
+  gap: 7px;
+}
+
+.faq-item {
+  border: 1px solid rgba(218, 242, 235, 0.08);
+  border-radius: 8px;
+  background: rgba(17, 26, 27, 0.62);
+}
+
+.faq-item[open] {
+  border-color: rgba(118, 227, 202, 0.18);
+  background: rgba(17, 26, 27, 0.82);
+}
+
+.faq-item summary {
+  position: relative;
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 42px 11px 14px;
+  color: #dce8e4;
+  cursor: pointer;
+  font-size: 0.82rem;
+  list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary::after {
+  position: absolute;
+  right: 16px;
+  color: #76e3ca;
+  content: '+';
+  font-size: 1.1rem;
+}
+
+.faq-item[open] summary::after {
+  content: '−';
+}
+
+.faq-item summary:focus-visible {
+  outline: 2px solid #76e3ca;
+  outline-offset: 2px;
+}
+
+.faq-item > p {
+  margin: 0;
+  padding: 0 14px 14px;
+  color: #9eadaa;
+  font-size: 0.79rem;
+  line-height: 1.65;
+}
+
+.faq-empty {
+  margin: 0;
+  color: #84958f;
+  font-size: 0.8rem;
 }
 
 .section-heading {
@@ -2987,7 +3105,7 @@
   .navigation {
     display: grid;
     width: min(100%, 460px);
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px;
     align-self: center;
     margin: 0 auto;
@@ -3078,11 +3196,18 @@
   }
 
   .training-status {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 9px;
     margin-top: 12px;
     padding: 11px 12px;
+  }
+
+  .training-status-header {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .training-status-toggle {
+    min-height: 30px;
+    padding: 0 8px;
   }
 
   .training-notification {
