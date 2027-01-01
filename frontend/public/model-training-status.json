@@ -1,13 +1,13 @@
 {
   "status": "success",
-  "completed_at": "2026-12-31T04:23:52+00:00",
-  "model_version": "espn-hybrid-2023-2024-2025-2026-v5",
+  "completed_at": "2027-01-01T04:41:59+00:00",
+  "model_version": "espn-hybrid-2023-2024-2025-2026-2027-v5",
   "data_through": "2026-12-31",
-  "training_matches": 102064,
+  "training_matches": 102072,
   "model_validation": {
-    "train_matches": 71444,
-    "calibration_matches": 15307,
-    "validation_matches": 15313,
+    "train_matches": 71450,
+    "calibration_matches": 15308,
+    "validation_matches": 15314,
     "validation_competitions": 144,
     "calibration_from": "2025-12-09",
     "validation_from": "2026-08-11",
@@ -17,69 +17,69 @@
     },
     "random_forest": {
       "home": {
-        "mae": 1.0623,
-        "rmse": 1.3933,
+        "mae": 1.0626,
+        "rmse": 1.3942,
         "poisson_baseline_mae": 1.1574
       },
       "away": {
-        "mae": 0.9397,
-        "rmse": 1.2419,
-        "poisson_baseline_mae": 1.1782
+        "mae": 0.9395,
+        "rmse": 1.2425,
+        "poisson_baseline_mae": 1.1783
       },
       "markets": {
-        "brier_over_2_5": 0.2392,
-        "brier_btts": 0.2492,
-        "brier_1x2": 0.196
+        "brier_over_2_5": 0.2394,
+        "brier_btts": 0.2495,
+        "brier_1x2": 0.1959
       }
     },
     "hybrid": {
       "home": {
-        "mae": 1.0594,
-        "rmse": 1.3951,
+        "mae": 1.0596,
+        "rmse": 1.3959,
         "poisson_baseline_mae": 1.1574
       },
       "away": {
-        "mae": 0.9451,
-        "rmse": 1.2393,
-        "poisson_baseline_mae": 1.1782
+        "mae": 0.9456,
+        "rmse": 1.2402,
+        "poisson_baseline_mae": 1.1783
       },
       "markets": {
-        "brier_over_2_5": 0.2385,
-        "brier_btts": 0.2486,
-        "brier_1x2": 0.1964
+        "brier_over_2_5": 0.2387,
+        "brier_btts": 0.2489,
+        "brier_1x2": 0.1963
       }
     },
     "poisson_baseline": {
       "home": {
         "mae": 1.1574,
-        "rmse": 1.5561,
+        "rmse": 1.556,
         "poisson_baseline_mae": 1.1574
       },
       "away": {
-        "mae": 1.1782,
-        "rmse": 1.5099,
-        "poisson_baseline_mae": 1.1782
+        "mae": 1.1783,
+        "rmse": 1.5101,
+        "poisson_baseline_mae": 1.1783
       },
       "markets": {
         "brier_over_2_5": 0.2702,
         "brier_btts": 0.2691,
-        "brier_1x2": 0.2329
+        "brier_1x2": 0.2328
       }
     }
   },
   "snapshot_collection_status": "success",
   "player_validation": {
-    "generated_at": "2026-12-31T04:23:23+00:00",
-    "upcoming_fixtures_scanned": 49,
-    "pre_match_snapshots_written": 49,
-    "completed_snapshots_updated": 30,
+    "generated_at": "2027-01-01T04:41:40+00:00",
+    "upcoming_fixtures_scanned": 105,
+    "pre_match_snapshots_written": 105,
+    "completed_snapshots_updated": 6,
     "collection_errors": 0,
     "evaluation": {
       "status": "collecting",
-      "labeled_pre_match_snapshots": 30,
-      "excluded_invalid_or_post_match_snapshots": 53,
-      "training_matches": 26,
-      "holdout_matches": 4,
+      "labeled_pre_match_snapshots": 36,
+      "excluded_invalid_or_post_match_snapshots": 114,
+      "training_matches": 30,
+      "holdout_matches": 6,
       "minimum_training_matches": 300,
       "minimum_holdout_matches": 100,
       "baseline_model_versions": [
@@ -154,17 +154,19 @@
       2023,
       2024,
       2025,
-      2026
+      2026,
+      2027
     ],
     "refreshed_calendar_years": [
-      2025,
-      2026
+      2026,
+      2027
     ],
     "training_seasons": [
       2023,
       2024,
       2025,
-      2026
+      2026,
+      2027
     ],
     "failed_scoreboards": 0,
     "completed_matches_by_season": {
@@ -175,7 +177,7 @@
       "2023": 26146,
       "2024": 26312,
       "2025": 27035,
-      "2026": 22571,
+      "2026": 22577,
       "2027": 2
     }
   },
