@@ -29,11 +29,12 @@ const firebaseConfig = {
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
-const firebaseDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID
+const firebaseDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim()
+  || 'ai-studio-55247b97-af2f-4aa6-bb70-97bd3c9ee603'
 
 export const isFirebaseConfigured = Object.values(firebaseConfig).every(
   (value) => typeof value === 'string' && value.trim().length > 0,
-) && typeof firebaseDatabaseId === 'string' && firebaseDatabaseId.trim().length > 0
+)
 
 const firebaseApp = isFirebaseConfigured
   ? getApps().length > 0 ? getApp() : initializeApp(firebaseConfig)
