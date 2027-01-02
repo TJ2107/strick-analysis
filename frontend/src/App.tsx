@@ -20,6 +20,7 @@ import {
 } from './share-analysis'
 import { SocialShareActions } from './SocialShareActions'
 import { StacksPanel } from './StacksPanel'
+import { DailyCouponPanel } from './DailyCouponPanel'
 import { AuthControl } from './AuthControl'
 import { AdminPanel } from './AdminPanel'
 import { isPrincipalAdministrator, type AppAccessStatus } from './admin-access'
@@ -1635,6 +1636,15 @@ function App() {
             <span className="nav-icon">◷</span>
             <span>Matchs à venir</span>
           </a>
+          <a
+            className="nav-item"
+            href="#daily-coupon"
+            aria-label="Coupon du jour"
+            title="Coupon du jour"
+          >
+            <span className="nav-icon">✓</span>
+            <span>Coupon du jour</span>
+          </a>
           <a className="nav-item" href="#history">
             <span className="nav-icon">↺</span>
             <span>Historique</span>
@@ -1921,6 +1931,13 @@ function App() {
               <div className="stat-caption">Données de calendrier ESPN</div>
             </article>
           </section>
+
+          <DailyCouponPanel
+            matches={matches}
+            today={todayKey}
+            loading={loading}
+            error={error}
+          />
 
           <section className="matches-section" id="matches">
             <div className="section-heading">

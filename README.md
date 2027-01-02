@@ -129,6 +129,11 @@ une date à partir d'aujourd'hui et de demander son analyse à ESPN. La recherch
 ciblée tient compte du fuseau horaire du navigateur et ne remplace pas le
 calendrier général ni son CSV.
 
+Le **Coupon du jour** affiche jusqu'à 10 matchs du jour avec un pronostic autre
+que `NO BET`, triés par confiance décroissante. Il s'agit de recommandations
+indicatives, sans cotes combinées, et elles ne sont pas ajoutées automatiquement
+aux Stacks.
+
 En local, l'API est disponible sur `http://127.0.0.1:8000` et sa documentation
 interactive sur `/docs`. Vite transmet les appels `/api` à cette API. En
 production, le Worker Cloudflare sert l'interface et expose les routes `/api`

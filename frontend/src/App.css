@@ -905,6 +905,102 @@
   scroll-margin-top: 86px;
 }
 
+.daily-coupon-section {
+  margin: 24px 0;
+  padding: 18px;
+  border: 1px solid rgba(118, 227, 202, 0.18);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(17, 26, 27, 0.96), rgba(12, 19, 20, 0.9));
+}
+
+.daily-coupon-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.daily-coupon-entry {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid rgba(218, 242, 235, 0.08);
+  border-radius: 8px;
+  background: rgba(9, 15, 16, 0.48);
+}
+
+.daily-coupon-rank {
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.daily-coupon-match {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.daily-coupon-meta,
+.daily-coupon-confidence > span {
+  color: #81918d;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+}
+
+.daily-coupon-teams {
+  overflow-wrap: anywhere;
+  color: #dce8e4;
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.daily-coupon-prediction {
+  color: #83e2c9;
+  font-size: 0.75rem;
+}
+
+.daily-coupon-confidence {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  text-align: right;
+}
+
+.daily-coupon-confidence strong {
+  color: #e4eee9;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.daily-coupon-empty {
+  margin: 16px 0 0;
+  padding: 16px;
+  border: 1px dashed rgba(118, 227, 202, 0.2);
+  border-radius: 8px;
+  color: #b8c8c2;
+  font-size: 0.8rem;
+}
+
+.daily-coupon-empty p {
+  margin: 6px 0 0;
+  color: #83918e;
+  line-height: 1.5;
+}
+
+.daily-coupon-note {
+  margin: 12px 0 0;
+  color: #788782;
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
 .faq-search {
   width: min(520px, 100%);
   margin-top: 18px;
@@ -3166,8 +3262,8 @@
   .navigation {
     display: grid;
     width: min(100%, 460px);
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
     align-self: center;
     margin: 0 auto;
   }
@@ -3177,8 +3273,17 @@
     flex-direction: column;
     justify-content: center;
     gap: 3px;
-    padding: 3px 6px;
-    font-size: 0.75rem;
+    padding: 3px 2px;
+    font-size: 0.65rem;
+    line-height: 1.1;
+  }
+
+  .daily-coupon-section {
+    padding: 14px 11px;
+  }
+
+  .daily-coupon-list {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .nav-item > span:not(.nav-icon) {
