@@ -1,0 +1,198 @@
+.daily-coupons-section {
+  padding-top: 39px;
+  scroll-margin-top: 86px;
+}
+
+.daily-coupon-dates {
+  display: flex;
+  gap: 8px;
+  margin: 17px 0;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+}
+
+.daily-coupon-date {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: #aab9b4;
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+
+.daily-coupon-date[aria-pressed='true'] {
+  border-color: rgba(118, 227, 202, 0.45);
+  background: rgba(118, 227, 202, 0.1);
+  color: var(--cyan);
+}
+
+.daily-coupon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 13px;
+}
+
+.daily-coupon-card {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(17, 26, 27, 0.72);
+}
+
+.daily-coupon-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.daily-coupon-number {
+  color: #83b9a7;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+}
+
+.daily-coupon-card h3 {
+  margin: 5px 0 0;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.daily-coupon-status {
+  flex: 0 0 auto;
+  padding: 5px 7px;
+  border: 1px solid rgba(209, 238, 230, 0.15);
+  border-radius: 999px;
+  color: #b8c4c0;
+  font-family: var(--mono);
+  font-size: 0.61rem;
+}
+
+.daily-coupon-status.won {
+  border-color: rgba(118, 227, 202, 0.35);
+  color: var(--cyan);
+}
+
+.daily-coupon-status.lost {
+  border-color: rgba(239, 117, 117, 0.35);
+  color: #ef8585;
+}
+
+.daily-coupon-status.pending {
+  border-color: rgba(240, 195, 106, 0.32);
+  color: #e9c675;
+}
+
+.daily-coupon-status.incomplete {
+  color: #9ba8a4;
+}
+
+.daily-coupon-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  color: #9eadaa;
+  font-size: 0.7rem;
+}
+
+.daily-coupon-summary strong {
+  color: #dce8e4;
+}
+
+.daily-coupon-note,
+.daily-coupon-empty {
+  margin: 11px 0 0;
+  color: #aab9b4;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.daily-coupon-list {
+  display: grid;
+  gap: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.daily-coupon-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(209, 238, 230, 0.07);
+}
+
+.daily-coupon-match-main {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.daily-coupon-match-meta,
+.daily-coupon-pick {
+  overflow: hidden;
+  color: #83918d;
+  font-size: 0.63rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daily-coupon-match-main strong {
+  overflow: hidden;
+  color: #dce8e4;
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.daily-coupon-pick {
+  color: #83b9a7;
+}
+
+.daily-coupon-match-outcome {
+  flex: 0 0 auto;
+  color: #e9c675;
+  font-size: 0.63rem;
+  text-align: right;
+}
+
+.daily-coupon-match.won .daily-coupon-match-outcome {
+  color: var(--cyan);
+}
+
+.daily-coupon-match.lost .daily-coupon-match-outcome {
+  color: #ef8585;
+}
+
+.daily-coupon-disclaimer {
+  margin: 12px 0 0;
+  color: #788785;
+  font-size: 0.7rem;
+  line-height: 1.6;
+}
+
+@media (max-width: 1120px) {
+  .daily-coupon-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .daily-coupons-section {
+    padding-top: 31px;
+  }
+
+  .daily-coupon-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

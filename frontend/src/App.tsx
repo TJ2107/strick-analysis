@@ -20,6 +20,7 @@ import {
 } from './share-analysis'
 import { SocialShareActions } from './SocialShareActions'
 import { StacksPanel } from './StacksPanel'
+import { CouponsDuJour } from './CouponsDuJour'
 import { AuthControl } from './AuthControl'
 import { FAQSection } from './FAQSection'
 import './App.css'
@@ -1571,6 +1572,10 @@ function App() {
             <span className="nav-icon">◷</span>
             <span>Matchs à venir</span>
           </a>
+          <a className="nav-item" href="#coupons">
+            <span className="nav-icon">▣</span>
+            <span>Coupons du Jour</span>
+          </a>
           <a className="nav-item" href="#history">
             <span className="nav-icon">↺</span>
             <span>Historique</span>
@@ -1851,6 +1856,13 @@ function App() {
               <div className="stat-caption">Données de calendrier ESPN</div>
             </article>
           </section>
+
+          <CouponsDuJour
+            matches={matches}
+            historyMatches={historyMatches}
+            todayKey={todayKey}
+            loading={loading || historyLoading}
+          />
 
           <section className="matches-section" id="matches">
             <div className="section-heading">
