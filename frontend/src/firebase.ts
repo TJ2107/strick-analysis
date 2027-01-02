@@ -8,10 +8,14 @@ import {
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   getFirestore,
+  onSnapshot,
   serverTimestamp,
   setDoc,
+  Timestamp,
+  updateDoc,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore'
@@ -63,8 +67,60 @@ export async function saveUserProfile(user: User) {
     displayName: user.displayName,
     email: user.email,
     photoURL: user.photoURL,
-    updatedAt: serverTimestamp(),
+    lastSeenAt: serverTimestamp(),
   }, { merge: true })
+}
+
+export async function canUserAccessApp(uid: string): Promise<boolean> {
+  const database = requireFirestore()
+  const profile = await getDoc(doc(database, 'users', uid))
+  return !profile.exists() || profile.data().accessDisabled !== true
+}
+
+export function watchUserAccess(
+  uid: string,
+  onAccessChanged: (canAccess: boolean) => void,
+  onError: (error: Error) => void,
+) {
+  const database = requireFirestore()
+  return onSnapshot(
+    doc(database, 'users', uid),
+    (profile) => onAccessChanged(!profile.exists() || profile.data().accessDisabled !== true),
+    onError,
+  )
+}
+
+export interface AdminUserProfile {
+  uid: string
+  displayName: string | null
+  email: string | null
+  photoURL: string | null
+  lastSeenAt: Date | null
+  accessDisabled: boolean
+}
+
+export async function getAdminUserProfiles(): Promise<AdminUserProfile[]> {
+  const database = requireFirestore()
+  const snapshot = await getDocs(collection(database, 'users'))
+  return snapshot.docs.map((profile) => {
+    const data = profile.data()
+    return {
+      uid: profile.id,
+      displayName: typeof data.displayName === 'string' ? data.displayName : null,
+      email: typeof data.email === 'string' ? data.email : null,
+      photoURL: typeof data.photoURL === 'string' ? data.photoURL : null,
+      lastSeenAt: data.lastSeenAt instanceof Timestamp ? data.lastSeenAt.toDate() : null,
+      accessDisabled: data.accessDisabled === true,
+    }
+  })
+}
+
+export async function setUserAccessDisabled(uid: string, disabled: boolean) {
+  const database = requireFirestore()
+  await updateDoc(doc(database, 'users', uid), {
+    accessDisabled: disabled,
+    accessUpdatedAt: serverTimestamp(),
+  })
 }
 
 export async function getUserStacks(uid: string): Promise<StackEntry[]> {

@@ -153,9 +153,22 @@ connexions suivantes utilisent les données du compte.
 3. Ajouter le domaine de l'application locale et celui de production dans
    **Authentication > Settings > Authorized domains**.
 4. Publier `frontend/firestore.rules` dans l'onglet **Rules** de Firestore. Les
-   règles limitent chaque profil et ses coupons à leur propriétaire.
+   utilisateurs ne peuvent lire et modifier que leur propre profil et leurs
+   coupons Stacks. L'administrateur principal `cyber.kan587@gmail.com` (adresse
+   vérifiée) peut consulter la liste des profils et suspendre/rétablir l'accès
+   aux données utilisateur dans l'application.
 5. Redémarrer Vite ou reconstruire et redéployer le frontend pour appliquer la
    configuration.
+
+Le panneau **Administration** n'est affiché qu'à l'administrateur principal.
+La dernière activité correspond à la dernière ouverture/activité authentifiée
+de l'application enregistrée dans Firestore, et non à un historique détaillé
+des sessions. Une suspension bloque l'accès du compte à son profil et à ses
+Stacks via les règles Firestore; elle ne désactive pas le compte Google et ne
+révoque pas les jetons Firebase ni les sessions sur les autres appareils.
+L'application déconnecte le navigateur actif lorsqu'il reçoit la suspension.
+Pour activer le panneau, publiez les règles Firestore mises à jour avant de
+redéployer le frontend.
 
 `GET /api/health` vérifie le Worker et son cache, et renvoie la fraîcheur des
 données, la couverture du dernier relevé ESPN et les métadonnées du modèle actif.

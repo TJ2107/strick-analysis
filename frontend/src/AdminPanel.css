@@ -1,0 +1,100 @@
+.admin-section {
+  scroll-margin-top: 88px;
+}
+
+.admin-refresh,
+.admin-access-button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(118, 227, 202, 0.24);
+  border-radius: 7px;
+  background: rgba(118, 227, 202, 0.07);
+  color: #b6f1e2;
+  cursor: pointer;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.admin-refresh:disabled,
+.admin-access-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.admin-scope-note,
+.admin-empty {
+  margin: 0 0 14px;
+  color: #8d9a98;
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.admin-error {
+  margin: 0 0 14px;
+  color: #ffb09c;
+  font-size: 0.8rem;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #cbd6d3;
+  font-size: 0.78rem;
+  text-align: left;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.admin-table th {
+  color: #8d9a98;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.admin-user-email {
+  display: block;
+  margin-top: 3px;
+  color: #84918e;
+}
+
+.admin-access-status {
+  display: inline-flex;
+  padding: 4px 8px;
+  border: 1px solid rgba(119, 223, 176, 0.2);
+  border-radius: 999px;
+  color: #9de2be;
+  font-size: 0.7rem;
+}
+
+.admin-access-status.disabled {
+  border-color: rgba(251, 142, 118, 0.25);
+  color: #ffb09c;
+}
+
+.admin-self-label {
+  color: #8d9a98;
+  font-size: 0.72rem;
+}
+
+@media (max-width: 640px) {
+  .admin-table {
+    min-width: 620px;
+  }
+}

@@ -6,12 +6,54 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    function isPrincipalAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'cyber.kan587@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function canAccessUserData(userId) {
+      let profilePath = /databases/$(database)/documents/users/$(userId);
+      return ownsUser(userId)
+        && (!exists(profilePath) || get(profilePath).data.get('accessDisabled', false) != true);
+    }
+
+    function hasValidProfileActivity() {
+      return request.resource.data.email == request.auth.token.email
+        && request.resource.data.lastSeenAt == request.time;
+    }
+
     match /users/{userId} {
-      allow read, write: if ownsUser(userId);
+      allow get: if ownsUser(userId) || isPrincipalAdmin();
+      allow list: if isPrincipalAdmin();
+      allow create: if ownsUser(userId)
+        && request.resource.data.keys().hasOnly([
+          'displayName', 'email', 'photoURL', 'lastSeenAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'displayName', 'email', 'photoURL', 'lastSeenAt'
+        ])
+        && hasValidProfileActivity();
+      allow update: if (
+          ownsUser(userId)
+          && resource.data.get('accessDisabled', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'email', 'photoURL', 'lastSeenAt'
+          ])
+          && hasValidProfileActivity()
+        ) || (
+          isPrincipalAdmin()
+          && userId != request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'accessDisabled', 'accessUpdatedAt'
+          ])
+          && request.resource.data.accessDisabled is bool
+          && request.resource.data.accessUpdatedAt == request.time
+        );
 
       match /stacks/{stackId} {
-        allow read, delete: if ownsUser(userId);
-        allow create, update: if ownsUser(userId)
+        allow read, delete: if canAccessUserData(userId);
+        allow create, update: if canAccessUserData(userId)
           && request.resource.data.keys().hasOnly([
             'id', 'playedOn', 'coupon', 'odds', 'stake', 'status'
           ])
