@@ -144,21 +144,23 @@ sont importés dans Firestore si le compte ne possède encore aucun coupon; les
 connexions suivantes utilisent les données du compte.
 
 1. Créer une application Web dans la console Firebase, activer Google dans
-   **Authentication > Sign-in method**, puis créer la base dans **Firestore
-   Database**.
+   **Authentication > Sign-in method**, puis vérifier que la base Firestore
+   nommée `ai-studio-55247b97-af2f-4aa6-bb70-97bd3c9ee603` existe dans le projet
+   `planar-matter-rms1d`.
 2. Ajouter les variables de configuration de l'application à
    `frontend/.env.local` en copiant `frontend/.env.example`. Ces valeurs Firebase
    côté navigateur ne sont pas des secrets; ne placez jamais de clé privée de
    compte de service dans le frontend.
 3. Ajouter le domaine de l'application locale et celui de production dans
    **Authentication > Settings > Authorized domains**.
-4. Publier `frontend/firestore.rules` dans l'onglet **Rules** de Firestore. Les
-   utilisateurs ne peuvent lire et modifier que leur propre profil et leurs
-   coupons Stacks. L'administrateur principal `cyber.kan587@gmail.com` (adresse
-   vérifiée) peut consulter les profils et approuver, refuser, suspendre ou
-   rétablir un accès.
-5. Vérifier que `FIREBASE_PROJECT_ID` dans `wrangler.jsonc` correspond à
-   `VITE_FIREBASE_PROJECT_ID`, puis redéployer le Worker et le frontend.
+4. Sélectionner cette base nommée dans **Firestore > Rules** et y publier
+   `frontend/firestore.rules`. Les utilisateurs ne peuvent lire et modifier que
+   leur propre profil et leurs coupons Stacks. L'administrateur principal
+   `cyber.kan587@gmail.com` (adresse vérifiée) peut consulter les profils et
+   approuver, refuser, suspendre ou rétablir un accès.
+5. Vérifier que `FIREBASE_PROJECT_ID` et `FIREBASE_DATABASE_ID` dans
+   `wrangler.jsonc` correspondent à `VITE_FIREBASE_PROJECT_ID` et
+   `VITE_FIREBASE_DATABASE_ID`, puis redéployer le Worker et le frontend.
 
 Le panneau **Administration** n'est affiché qu'à l'administrateur principal.
 La dernière activité correspond à la dernière ouverture/activité authentifiée

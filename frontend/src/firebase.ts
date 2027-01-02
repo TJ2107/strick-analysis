@@ -29,17 +29,20 @@ const firebaseConfig = {
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
+const firebaseDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID
 
 export const isFirebaseConfigured = Object.values(firebaseConfig).every(
   (value) => typeof value === 'string' && value.trim().length > 0,
-)
+) && typeof firebaseDatabaseId === 'string' && firebaseDatabaseId.trim().length > 0
 
 const firebaseApp = isFirebaseConfigured
   ? getApps().length > 0 ? getApp() : initializeApp(firebaseConfig)
   : null
 
 export const firebaseAuth = firebaseApp ? getAuth(firebaseApp) : null
-const firestore: Firestore | null = firebaseApp ? getFirestore(firebaseApp) : null
+const firestore: Firestore | null = firebaseApp && firebaseDatabaseId
+  ? getFirestore(firebaseApp, firebaseDatabaseId)
+  : null
 
 function requireFirestore() {
   if (!firestore) {

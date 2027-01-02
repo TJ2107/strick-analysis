@@ -210,10 +210,13 @@ export async function authorizeApiRequest(request, env) {
       detail: "Connectez-vous avec un compte Google.",
     };
   }
+  if (typeof env.FIREBASE_DATABASE_ID !== "string" || !env.FIREBASE_DATABASE_ID) {
+    throw new Error("FIREBASE_DATABASE_ID is not configured.");
+  }
   if (isPrincipalAdministrator(claims)) return { authorized: true };
 
   const profileUrl = new URL(
-    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/users/${encodeURIComponent(claims.sub)}`,
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(env.FIREBASE_DATABASE_ID)}/documents/users/${encodeURIComponent(claims.sub)}`,
   );
   const profileResponse = await fetch(profileUrl, {
     headers: { Authorization: `Bearer ${tokenMatch[1]}` },

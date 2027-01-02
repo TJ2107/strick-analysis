@@ -9,6 +9,7 @@ import {
 } from "./auth.js";
 
 const PROJECT_ID = "example-project";
+const DATABASE_ID = "ai-studio-55247b97-af2f-4aa6-bb70-97bd3c9ee603";
 const NOW = 1_800_000_000;
 const encoder = new TextEncoder();
 
@@ -159,6 +160,70 @@ test("caches Firebase signing keys so later requests do not refetch them", async
     assert.equal((await verifyFirebaseIdToken(token, PROJECT_ID))?.sub, "approved-user");
     assert.equal((await verifyFirebaseIdToken(token, PROJECT_ID))?.sub, "approved-user");
     assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) Reflect.deleteProperty(globalThis, "caches");
+    else globalThis.caches = originalCaches;
+  }
+});
+
+test("checks user approval in the configured named Firestore database", async () => {
+  const keyPair = await keyPairPromise;
+  const publicJwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
+  const jwks = {
+    keys: [{ ...publicJwk, kid: "test-key", alg: "RS256", use: "sig" }],
+  };
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const token = await createToken(keyPair, {
+    aud: PROJECT_ID,
+    iss: `https://securetoken.google.com/${PROJECT_ID}`,
+    sub: "approved-user",
+    iat: nowSeconds - 60,
+    exp: nowSeconds + 3600,
+    auth_time: nowSeconds - 60,
+    firebase: { sign_in_provider: "google.com" },
+  });
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const cache = new Map();
+  let firestoreUrl;
+  globalThis.caches = {
+    default: {
+      async match(request) {
+        return cache.get(request.url)?.clone();
+      },
+      async put(request, response) {
+        cache.set(request.url, response.clone());
+      },
+    },
+  };
+  globalThis.fetch = async (input) => {
+    const requestUrl = input instanceof URL
+      ? input.href
+      : input instanceof Request ? input.url : String(input);
+    if (requestUrl.startsWith("https://www.googleapis.com/")) {
+      return new Response(JSON.stringify(jwks), {
+        headers: { "Cache-Control": "public, max-age=300" },
+      });
+    }
+    firestoreUrl = requestUrl;
+    return new Response(JSON.stringify({
+      fields: { accessApproved: { booleanValue: true } },
+    }));
+  };
+
+  try {
+    const authorization = await authorizeApiRequest(
+      new Request("https://example.test/api/matches", {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      { FIREBASE_PROJECT_ID: PROJECT_ID, FIREBASE_DATABASE_ID: DATABASE_ID },
+    );
+    assert.deepEqual(authorization, { authorized: true });
+    assert.equal(
+      new URL(firestoreUrl).pathname,
+      `/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/users/approved-user`,
+    );
   } finally {
     globalThis.fetch = originalFetch;
     if (originalCaches === undefined) Reflect.deleteProperty(globalThis, "caches");

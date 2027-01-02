@@ -5,7 +5,8 @@
   "compatibility_date": "2026-12-21",
   "upload_source_maps": true,
   "vars": {
-    "FIREBASE_PROJECT_ID": "planar-matter-rms1d"
+    "FIREBASE_PROJECT_ID": "planar-matter-rms1d",
+    "FIREBASE_DATABASE_ID": "ai-studio-55247b97-af2f-4aa6-bb70-97bd3c9ee603"
   },
   "vpc_networks": [
     { "binding": "ESPN_EGRESS", "network_id": "cf1:network", "remote": true }
