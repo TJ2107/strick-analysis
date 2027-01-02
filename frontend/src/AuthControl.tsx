@@ -20,6 +20,7 @@ export function AuthControl({ onAuthStateChange }: AuthControlProps) {
   const [loading, setLoading] = useState(Boolean(firebaseAuth))
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
+  const [accessRetryCount, setAccessRetryCount] = useState(0)
   const onAuthStateChangeRef = useRef(onAuthStateChange)
 
   useEffect(() => {
@@ -76,9 +77,12 @@ export function AuthControl({ onAuthStateChange }: AuthControlProps) {
           }
         } catch (accessError: unknown) {
           if (currentEvent !== authEvent) return
-          setError(accessError instanceof Error
-            ? `Impossible de vérifier ou d’enregistrer l’accès : ${accessError.message}`
-            : 'Impossible de vérifier ou d’enregistrer l’accès.')
+          const errorMessage = accessError instanceof Error
+            ? accessError.message
+            : 'Erreur inconnue.'
+          setError(/client is offline/i.test(errorMessage)
+            ? 'Firestore est injoignable. Vérifiez votre connexion et que la base Firestore du projet est active, puis réessayez.'
+            : `Impossible de vérifier ou d’enregistrer l’accès : ${errorMessage}`)
           onAuthStateChangeRef.current(null, 'unavailable')
           setLoading(false)
         }
@@ -89,7 +93,13 @@ export function AuthControl({ onAuthStateChange }: AuthControlProps) {
       unsubscribeAccess?.()
       unsubscribe()
     }
-  }, [])
+  }, [accessRetryCount])
+
+  function retryAccessCheck() {
+    setLoading(true)
+    setError('')
+    setAccessRetryCount((count) => count + 1)
+  }
 
   async function handleSignIn() {
     setWorking(true)
@@ -127,6 +137,16 @@ export function AuthControl({ onAuthStateChange }: AuthControlProps) {
             {user.photoURL && <img src={user.photoURL} alt="" referrerPolicy="no-referrer" />}
             <span>{user.displayName ?? user.email ?? 'Compte connecté'}</span>
           </div>
+          {error && (
+            <button
+              className="auth-button"
+              type="button"
+              onClick={retryAccessCheck}
+              disabled={loading || working}
+            >
+              {loading ? 'Vérification…' : 'Réessayer'}
+            </button>
+          )}
           <button
             className="auth-button"
             type="button"
