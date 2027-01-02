@@ -2,20 +2,31 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isGoogleUser() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
     function ownsUser(userId) {
-      return request.auth != null && request.auth.uid == userId;
+      return isGoogleUser() && request.auth.uid == userId;
     }
 
     function isPrincipalAdmin() {
-      return request.auth != null
+      return isGoogleUser()
         && request.auth.token.email == 'cyber.kan587@gmail.com'
         && request.auth.token.email_verified == true;
     }
 
     function canAccessUserData(userId) {
       let profilePath = /databases/$(database)/documents/users/$(userId);
-      return ownsUser(userId)
-        && (!exists(profilePath) || get(profilePath).data.get('accessDisabled', false) != true);
+      return ownsUser(userId) && (
+        isPrincipalAdmin()
+        || (
+          exists(profilePath)
+          && get(profilePath).data.get('accessApproved', false) == true
+          && get(profilePath).data.get('accessDisabled', false) != true
+        )
+      );
     }
 
     function hasValidProfileActivity() {
@@ -28,15 +39,18 @@ service cloud.firestore {
       allow list: if isPrincipalAdmin();
       allow create: if ownsUser(userId)
         && request.resource.data.keys().hasOnly([
-          'displayName', 'email', 'photoURL', 'lastSeenAt'
+          'displayName', 'email', 'photoURL', 'lastSeenAt',
+          'accessApproved', 'accessDisabled'
         ])
         && request.resource.data.keys().hasAll([
-          'displayName', 'email', 'photoURL', 'lastSeenAt'
+          'displayName', 'email', 'photoURL', 'lastSeenAt',
+          'accessApproved', 'accessDisabled'
         ])
+        && request.resource.data.accessApproved == false
+        && request.resource.data.accessDisabled == false
         && hasValidProfileActivity();
       allow update: if (
           ownsUser(userId)
-          && resource.data.get('accessDisabled', false) != true
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'displayName', 'email', 'photoURL', 'lastSeenAt'
           ])
@@ -45,8 +59,9 @@ service cloud.firestore {
           isPrincipalAdmin()
           && userId != request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'accessDisabled', 'accessUpdatedAt'
+            'accessApproved', 'accessDisabled', 'accessUpdatedAt'
           ])
+          && request.resource.data.accessApproved is bool
           && request.resource.data.accessDisabled is bool
           && request.resource.data.accessUpdatedAt == request.time
         );

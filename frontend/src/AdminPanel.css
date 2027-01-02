@@ -88,6 +88,29 @@
   color: #ffb09c;
 }
 
+.admin-access-status.pending {
+  border-color: rgba(240, 195, 106, 0.28);
+  color: #f0d28e;
+}
+
+.admin-access-status.rejected,
+.admin-access-status.suspended {
+  border-color: rgba(251, 142, 118, 0.25);
+  color: #ffb09c;
+}
+
+.admin-access-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-access-button.secondary {
+  border-color: rgba(251, 142, 118, 0.25);
+  background: rgba(251, 142, 118, 0.07);
+  color: #ffb09c;
+}
+
 .admin-self-label {
   color: #8d9a98;
   font-size: 0.72rem;

@@ -1,5 +1,4 @@
 const STATIC_CACHE = 'strick-analysis-static-v2'
-const API_CACHE = 'strick-analysis-api-v1'
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,7 +12,7 @@ const APP_SHELL = [
   '/icons/icon-512-maskable.png',
   '/icons/logo-lockup.png',
 ]
-const CURRENT_CACHES = [STATIC_CACHE, API_CACHE]
+const CURRENT_CACHES = [STATIC_CACHE]
 
 async function precacheAppShell() {
   const cache = await caches.open(STATIC_CACHE)
@@ -83,11 +82,6 @@ self.addEventListener('fetch', (event) => {
 
   if (url.pathname === '/model-training-status.json') {
     event.respondWith(fetch(request, { cache: 'no-store' }))
-    return
-  }
-
-  if (url.pathname === '/api/matches') {
-    event.respondWith(networkFirst(request, API_CACHE))
     return
   }
 

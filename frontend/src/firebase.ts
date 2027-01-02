@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore'
 import { getAuth } from 'firebase/auth'
 import { isStackEntry, type StackEntry } from './stacks'
+import { getUserApprovalStatus, type UserApprovalStatus } from './admin-access'
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -63,29 +64,37 @@ export async function signOutFromFirebase() {
 
 export async function saveUserProfile(user: User) {
   const database = requireFirestore()
-  await setDoc(doc(database, 'users', user.uid), {
+  const profileReference = doc(database, 'users', user.uid)
+  const profile = await getDoc(profileReference)
+  await setDoc(profileReference, {
     displayName: user.displayName,
     email: user.email,
     photoURL: user.photoURL,
     lastSeenAt: serverTimestamp(),
+    ...(!profile.exists() ? {
+      accessApproved: false,
+      accessDisabled: false,
+    } : {}),
   }, { merge: true })
 }
 
-export async function canUserAccessApp(uid: string): Promise<boolean> {
+export async function getUserAccessStatus(uid: string): Promise<UserApprovalStatus> {
   const database = requireFirestore()
   const profile = await getDoc(doc(database, 'users', uid))
-  return !profile.exists() || profile.data().accessDisabled !== true
+  return getUserApprovalStatus(profile.exists() ? profile.data() : null)
 }
 
 export function watchUserAccess(
   uid: string,
-  onAccessChanged: (canAccess: boolean) => void,
+  onAccessChanged: (status: UserApprovalStatus) => void,
   onError: (error: Error) => void,
 ) {
   const database = requireFirestore()
   return onSnapshot(
     doc(database, 'users', uid),
-    (profile) => onAccessChanged(!profile.exists() || profile.data().accessDisabled !== true),
+    (profile) => onAccessChanged(getUserApprovalStatus(
+      profile.exists() ? profile.data() : null,
+    )),
     onError,
   )
 }
@@ -96,6 +105,7 @@ export interface AdminUserProfile {
   email: string | null
   photoURL: string | null
   lastSeenAt: Date | null
+  accessApproved: boolean
   accessDisabled: boolean
 }
 
@@ -110,17 +120,30 @@ export async function getAdminUserProfiles(): Promise<AdminUserProfile[]> {
       email: typeof data.email === 'string' ? data.email : null,
       photoURL: typeof data.photoURL === 'string' ? data.photoURL : null,
       lastSeenAt: data.lastSeenAt instanceof Timestamp ? data.lastSeenAt.toDate() : null,
+      accessApproved: data.accessApproved === true,
       accessDisabled: data.accessDisabled === true,
     }
   })
 }
 
-export async function setUserAccessDisabled(uid: string, disabled: boolean) {
+export async function setUserAccessStatus(
+  uid: string,
+  status: UserApprovalStatus,
+) {
   const database = requireFirestore()
   await updateDoc(doc(database, 'users', uid), {
-    accessDisabled: disabled,
+    accessApproved: status === 'approved' || status === 'suspended',
+    accessDisabled: status === 'suspended' || status === 'rejected',
     accessUpdatedAt: serverTimestamp(),
   })
+}
+
+export async function getCurrentUserIdToken(): Promise<string> {
+  const user = firebaseAuth?.currentUser
+  if (!user) {
+    throw new Error('Connectez-vous avec Google pour accéder à l’application.')
+  }
+  return user.getIdToken()
 }
 
 export async function getUserStacks(uid: string): Promise<StackEntry[]> {

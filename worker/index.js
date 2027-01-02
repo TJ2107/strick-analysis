@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { authorizeApiRequest } from "./auth.js";
 import {
   applyMatchResultUpdates,
   analyzeFixtures,
@@ -511,150 +512,180 @@ async function syncHistoryResults(env, history) {
   };
 }
 
+async function handleApiRequest(request, env) {
+  const { pathname } = new URL(request.url);
+
+  if (pathname === "/api/health" && request.method === "GET") {
+    const response = await cacheRequest(env, "/cache");
+    if (!response.ok) {
+      return Response.json(
+        { status: "unavailable" },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const cached = await response.json();
+    const updatedAt = Date.parse(cached.last_updated ?? "");
+    return Response.json({
+      status: "ok",
+      last_updated: cached.last_updated ?? null,
+      data_age_seconds: Number.isFinite(updatedAt)
+        ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000))
+        : null,
+      matches_count: filterUpcomingMatches(cached.matches ?? []).length,
+      source_coverage: cached.source_coverage ?? null,
+      model: getModelMetadata(),
+    }, { headers: { "Cache-Control": "no-store" } });
+  }
+
+  if (pathname === "/api/matches" && request.method === "GET") {
+    const response = await cacheRequest(env, "/cache");
+    const cached = await response.json();
+    const matches = filterUpcomingMatches(cached.matches);
+    return Response.json({
+      ...cached,
+      matches,
+      count: matches.length,
+    });
+  }
+
+  if (pathname === "/api/matches/history" && request.method === "GET") {
+    const lockResponse = await cacheRequest(env, "/history/results-lock", {});
+    const { acquired } = await lockResponse.json();
+    const historyResponse = await cacheRequest(env, "/history");
+    const history = await historyResponse.json();
+    let synchronized = {
+      matches: history.matches ?? [],
+      sync: {
+        checked: 0,
+        failed: 0,
+        completed: (history.matches ?? []).filter((match) =>
+          match.result_status === "FINAL",
+        ).length,
+        pending: (history.matches ?? []).filter((match) =>
+          !["FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"].includes(match.result_status),
+        ).length,
+      },
+    };
+    if (acquired) {
+      try {
+        synchronized = await syncHistoryResults(env, history.matches ?? []);
+      } finally {
+        const unlockResponse = await cacheRequest(env, "/history/results-unlock", {});
+        if (!unlockResponse.ok) {
+          console.error("Could not release the ESPN results synchronization lock.");
+        }
+      }
+    }
+    return Response.json({
+      matches: synchronized.matches,
+      count: synchronized.matches.length,
+      metrics: calculatePredictionMetrics(synchronized.matches),
+      result_sync: synchronized.sync,
+    });
+  }
+
+  const playerStatsMatch = pathname.match(/^\/api\/matches\/(\d+)\/stats$/);
+  if (playerStatsMatch && request.method === "GET") {
+    try {
+      return await fetchPlayerStats(env, playerStatsMatch[1]);
+    } catch (error) {
+      console.error("Could not load ESPN player statistics:", error);
+      return Response.json(
+        { detail: "Impossible de récupérer les statistiques ESPN des joueurs." },
+        { status: 502 },
+      );
+    }
+  }
+
+  if (pathname === "/api/matches/refresh" && request.method === "POST") {
+    const matchDate = new URL(request.url).searchParams.get("match_date");
+    if (matchDate && !isValidMatchDate(matchDate)) {
+      return Response.json(
+        { detail: "La date doit être une date valide au format AAAA-MM-JJ." },
+        { status: 400 },
+      );
+    }
+
+    const lockResponse = await cacheRequest(env, "/lock", {});
+    const { acquired } = await lockResponse.json();
+    if (!acquired) {
+      return Response.json(
+        { detail: "Une actualisation des matchs est déjà en cours." },
+        { status: 409 },
+      );
+    }
+
+    try {
+      const result = await refreshMatches(env, matchDate);
+      if (!result) {
+        return Response.json(
+          { detail: "Aucun match à venir n’a été trouvé. Réessayez plus tard." },
+          { status: 503 },
+        );
+      }
+
+      if (!matchDate) {
+        const cacheResponse = await cacheRequest(env, "/cache", result);
+        if (!cacheResponse.ok) {
+          throw new Error("Impossible d’enregistrer les résultats actualisés.");
+        }
+      }
+      return Response.json(result);
+    } catch (error) {
+      console.error("Match refresh failed:", error);
+      return Response.json(
+        {
+          detail: "Impossible de récupérer ou d’analyser les matchs. Vérifiez la connexion puis réessayez.",
+        },
+        { status: 502 },
+      );
+    } finally {
+      try {
+        const unlockResponse = await cacheRequest(env, "/unlock", {});
+        if (!unlockResponse.ok) {
+          console.error("Could not release the match refresh lock.");
+        }
+      } catch (error) {
+        console.error("Could not release the match refresh lock:", error);
+      }
+    }
+  }
+
+  return Response.json({ detail: "Route inconnue." }, { status: 404 });
+}
+
+function privateApiResponse(response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "private, no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-
-    if (pathname === "/api/health" && request.method === "GET") {
-      const response = await cacheRequest(env, "/cache");
-      if (!response.ok) {
-        return Response.json(
-          { status: "unavailable" },
-          { status: 503, headers: { "Cache-Control": "no-store" } },
-        );
-      }
-      const cached = await response.json();
-      const updatedAt = Date.parse(cached.last_updated ?? "");
-      return Response.json({
-        status: "ok",
-        last_updated: cached.last_updated ?? null,
-        data_age_seconds: Number.isFinite(updatedAt)
-          ? Math.max(0, Math.floor((Date.now() - updatedAt) / 1000))
-          : null,
-        matches_count: filterUpcomingMatches(cached.matches ?? []).length,
-        source_coverage: cached.source_coverage ?? null,
-        model: getModelMetadata(),
-      }, { headers: { "Cache-Control": "no-store" } });
-    }
-
-    if (pathname === "/api/matches" && request.method === "GET") {
-      const response = await cacheRequest(env, "/cache");
-      const cached = await response.json();
-      const matches = filterUpcomingMatches(cached.matches);
-      return Response.json({
-        ...cached,
-        matches,
-        count: matches.length,
-      });
-    }
-
-    if (pathname === "/api/matches/history" && request.method === "GET") {
-      const lockResponse = await cacheRequest(env, "/history/results-lock", {});
-      const { acquired } = await lockResponse.json();
-      const historyResponse = await cacheRequest(env, "/history");
-      const history = await historyResponse.json();
-      let synchronized = {
-        matches: history.matches ?? [],
-        sync: {
-          checked: 0,
-          failed: 0,
-          completed: (history.matches ?? []).filter((match) =>
-            match.result_status === "FINAL",
-          ).length,
-          pending: (history.matches ?? []).filter((match) =>
-            !["FINAL", "POSTPONED", "CANCELLED", "UNAVAILABLE"].includes(match.result_status),
-          ).length,
-        },
-      };
-      if (acquired) {
-        try {
-          synchronized = await syncHistoryResults(env, history.matches ?? []);
-        } finally {
-          const unlockResponse = await cacheRequest(env, "/history/results-unlock", {});
-          if (!unlockResponse.ok) {
-            console.error("Could not release the ESPN results synchronization lock.");
-          }
-        }
-      }
-      return Response.json({
-        matches: synchronized.matches,
-        count: synchronized.matches.length,
-        metrics: calculatePredictionMetrics(synchronized.matches),
-        result_sync: synchronized.sync,
-      });
-    }
-
-    const playerStatsMatch = pathname.match(/^\/api\/matches\/(\d+)\/stats$/);
-    if (playerStatsMatch && request.method === "GET") {
-      try {
-        return await fetchPlayerStats(env, playerStatsMatch[1]);
-      } catch (error) {
-        console.error("Could not load ESPN player statistics:", error);
-        return Response.json(
-          { detail: "Impossible de récupérer les statistiques ESPN des joueurs." },
-          { status: 502 },
-        );
-      }
-    }
-
-    if (pathname === "/api/matches/refresh" && request.method === "POST") {
-      const matchDate = new URL(request.url).searchParams.get("match_date");
-      if (matchDate && !isValidMatchDate(matchDate)) {
-        return Response.json(
-          { detail: "La date doit être une date valide au format AAAA-MM-JJ." },
-          { status: 400 },
-        );
-      }
-
-      const lockResponse = await cacheRequest(env, "/lock", {});
-      const { acquired } = await lockResponse.json();
-      if (!acquired) {
-        return Response.json(
-          { detail: "Une actualisation des matchs est déjà en cours." },
-          { status: 409 },
-        );
-      }
-
-      try {
-        const result = await refreshMatches(env, matchDate);
-        if (!result) {
-          return Response.json(
-            { detail: "Aucun match à venir n’a été trouvé. Réessayez plus tard." },
-            { status: 503 },
-          );
-        }
-
-        if (!matchDate) {
-          const cacheResponse = await cacheRequest(env, "/cache", result);
-          if (!cacheResponse.ok) {
-            throw new Error("Impossible d’enregistrer les résultats actualisés.");
-          }
-        }
-        return Response.json(result);
-      } catch (error) {
-        console.error("Match refresh failed:", error);
-        return Response.json(
-          {
-            detail: "Impossible de récupérer ou d’analyser les matchs. Vérifiez la connexion puis réessayez.",
-          },
-          { status: 502 },
-        );
-      } finally {
-        try {
-          const unlockResponse = await cacheRequest(env, "/unlock", {});
-          if (!unlockResponse.ok) {
-            console.error("Could not release the match refresh lock.");
-          }
-        } catch (error) {
-          console.error("Could not release the match refresh lock:", error);
-        }
-      }
-    }
-
     if (pathname === "/api" || pathname.startsWith("/api/")) {
-      return Response.json({ detail: "Route inconnue." }, { status: 404 });
+      let authorization;
+      try {
+        authorization = await authorizeApiRequest(request, env);
+      } catch (error) {
+        console.error("Could not authorize API request:", error);
+        return privateApiResponse(Response.json(
+          { detail: "Impossible de vérifier l’accès pour le moment." },
+          { status: 503 },
+        ));
+      }
+      if (!authorization.authorized) {
+        return privateApiResponse(Response.json(
+          { detail: authorization.detail },
+          { status: authorization.status },
+        ));
+      }
+      return privateApiResponse(await handleApiRequest(request, env));
     }
-
     return env.ASSETS.fetch(request);
   },
 };

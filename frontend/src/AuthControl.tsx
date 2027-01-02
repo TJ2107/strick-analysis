@@ -3,32 +3,32 @@ import { onAuthStateChanged, type User } from 'firebase/auth'
 import {
   firebaseAuth,
   isFirebaseConfigured,
-  canUserAccessApp,
+  getUserAccessStatus,
   saveUserProfile,
   signInWithGoogle,
   signOutFromFirebase,
   watchUserAccess,
 } from './firebase'
+import { isPrincipalAdministrator, type AppAccessStatus } from './admin-access'
 
 interface AuthControlProps {
-  onUserChange: (user: User | null) => void
+  onAuthStateChange: (user: User | null, status: AppAccessStatus) => void
 }
 
-export function AuthControl({ onUserChange }: AuthControlProps) {
+export function AuthControl({ onAuthStateChange }: AuthControlProps) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(Boolean(firebaseAuth))
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
-  const [accessBlocked, setAccessBlocked] = useState(false)
-  const onUserChangeRef = useRef(onUserChange)
+  const onAuthStateChangeRef = useRef(onAuthStateChange)
 
   useEffect(() => {
-    onUserChangeRef.current = onUserChange
-  }, [onUserChange])
+    onAuthStateChangeRef.current = onAuthStateChange
+  }, [onAuthStateChange])
 
   useEffect(() => {
     if (!firebaseAuth) {
-      onUserChangeRef.current(null)
+      onAuthStateChangeRef.current(null, 'signed-out')
       return
     }
     let authEvent = 0
@@ -40,89 +40,48 @@ export function AuthControl({ onUserChange }: AuthControlProps) {
       if (!nextUser) {
         setUser(null)
         setLoading(false)
-        onUserChangeRef.current(null)
+        setError('')
+        onAuthStateChangeRef.current(null, 'signed-out')
         return
       }
 
+      setUser(nextUser)
       setLoading(true)
       setError('')
       void (async () => {
-        let canAccess: boolean
         try {
-          canAccess = await canUserAccessApp(nextUser.uid)
+          const status = isPrincipalAdministrator(nextUser)
+            ? 'approved'
+            : await getUserAccessStatus(nextUser.uid)
+          await saveUserProfile(nextUser)
+          if (currentEvent !== authEvent) return
+          onAuthStateChangeRef.current(status === 'approved' ? nextUser : null, status)
+          setLoading(false)
+          if (!isPrincipalAdministrator(nextUser)) {
+            unsubscribeAccess = watchUserAccess(
+              nextUser.uid,
+              (nextStatus) => {
+                if (currentEvent !== authEvent) return
+                onAuthStateChangeRef.current(
+                  nextStatus === 'approved' ? nextUser : null,
+                  nextStatus,
+                )
+              },
+              (watchError) => {
+                if (currentEvent !== authEvent) return
+                setError(`Impossible de surveiller l’accès au compte : ${watchError.message}`)
+                onAuthStateChangeRef.current(null, 'unavailable')
+              },
+            )
+          }
         } catch (accessError: unknown) {
           if (currentEvent !== authEvent) return
-          setUser(null)
-          onUserChangeRef.current(null)
           setError(accessError instanceof Error
-            ? `Impossible de vérifier l’accès au compte : ${accessError.message}`
-            : 'Impossible de vérifier l’accès au compte.')
+            ? `Impossible de vérifier ou d’enregistrer l’accès : ${accessError.message}`
+            : 'Impossible de vérifier ou d’enregistrer l’accès.')
+          onAuthStateChangeRef.current(null, 'unavailable')
           setLoading(false)
-          await signOutFromFirebase().catch((signOutError: unknown) => {
-            setError(signOutError instanceof Error
-              ? `Vérification impossible et déconnexion échouée : ${signOutError.message}`
-              : 'Vérification impossible et déconnexion échouée.')
-          })
-          return
         }
-
-        if (currentEvent !== authEvent) return
-        if (!canAccess) {
-          setAccessBlocked(true)
-          setUser(null)
-          onUserChangeRef.current(null)
-          setLoading(false)
-          try {
-            await signOutFromFirebase()
-          } catch (signOutError: unknown) {
-            setError(signOutError instanceof Error
-              ? `Accès suspendu, mais déconnexion échouée : ${signOutError.message}`
-              : 'Accès suspendu, mais déconnexion échouée.')
-          }
-          return
-        }
-
-        setAccessBlocked(false)
-        let accessRevoked = false
-        try {
-          unsubscribeAccess = watchUserAccess(
-            nextUser.uid,
-            (stillAllowed) => {
-              if (currentEvent !== authEvent || stillAllowed) return
-              accessRevoked = true
-              setAccessBlocked(true)
-              setUser(null)
-              onUserChangeRef.current(null)
-              setLoading(false)
-              void signOutFromFirebase().catch((signOutError: unknown) => {
-                setError(signOutError instanceof Error
-                  ? `Accès suspendu, mais déconnexion échouée : ${signOutError.message}`
-                  : 'Accès suspendu, mais déconnexion échouée.')
-              })
-            },
-            (watchError) => {
-              if (currentEvent === authEvent) {
-                setError(`Impossible de surveiller l’accès au compte : ${watchError.message}`)
-              }
-            },
-          )
-        } catch (watchError: unknown) {
-          setError(watchError instanceof Error
-            ? `Impossible de surveiller l’accès au compte : ${watchError.message}`
-            : 'Impossible de surveiller l’accès au compte.')
-        }
-        try {
-          await saveUserProfile(nextUser)
-        } catch (profileError: unknown) {
-          if (currentEvent !== authEvent) return
-          setError(profileError instanceof Error
-            ? profileError.message
-            : 'Impossible d’enregistrer le profil dans Firestore.')
-        }
-        if (currentEvent !== authEvent || accessRevoked) return
-        setUser(nextUser)
-        onUserChangeRef.current(nextUser)
-        setLoading(false)
       })()
     })
     return () => {
@@ -135,7 +94,6 @@ export function AuthControl({ onUserChange }: AuthControlProps) {
   async function handleSignIn() {
     setWorking(true)
     setError('')
-    setAccessBlocked(false)
     try {
       await signInWithGoogle()
     } catch (signInError) {
@@ -150,7 +108,6 @@ export function AuthControl({ onUserChange }: AuthControlProps) {
   async function handleSignOut() {
     setWorking(true)
     setError('')
-    setAccessBlocked(false)
     try {
       await signOutFromFirebase()
     } catch (signOutError) {
@@ -164,11 +121,6 @@ export function AuthControl({ onUserChange }: AuthControlProps) {
 
   return (
     <div className="auth-control">
-      {accessBlocked && (
-        <span className="auth-error" role="alert">
-          Accès suspendu par l’administrateur. Contactez le support de l’application.
-        </span>
-      )}
       {user ? (
         <>
           <div className="auth-user" title={user.email ?? user.displayName ?? 'Compte Google'}>

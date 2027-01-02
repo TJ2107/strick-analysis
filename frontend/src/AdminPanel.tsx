@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { User } from 'firebase/auth'
-import { isPrincipalAdministrator } from './admin-access'
+import {
+  getUserApprovalStatus,
+  isPrincipalAdministrator,
+  type UserApprovalStatus,
+} from './admin-access'
 import {
   getAdminUserProfiles,
-  setUserAccessDisabled,
+  setUserAccessStatus,
   type AdminUserProfile,
 } from './firebase'
 import './AdminPanel.css'
@@ -65,12 +69,18 @@ export function AdminPanel({ user }: AdminPanelProps) {
 
   if (!isPrincipalAdministrator(user)) return null
 
-  async function toggleAccess(profile: AdminUserProfile) {
-    const disabled = !profile.accessDisabled
+  async function updateAccess(profile: AdminUserProfile, status: UserApprovalStatus) {
+    const action = status === 'approved'
+      ? 'approuver'
+      : status === 'rejected'
+        ? 'refuser'
+        : status === 'suspended'
+          ? 'suspendre'
+          : 'rétablir'
     if (
       profile.uid === user.uid
-      || (disabled && !window.confirm(
-        `Suspendre l’accès de ${profile.email ?? profile.displayName ?? 'cet utilisateur'} à ses données dans l’application ?`,
+      || ((status === 'rejected' || status === 'suspended') && !window.confirm(
+        `Confirmer : ${action} l’accès de ${profile.email ?? profile.displayName ?? 'cet utilisateur'} ?`,
       ))
     ) {
       return
@@ -79,10 +89,14 @@ export function AdminPanel({ user }: AdminPanelProps) {
     setWorkingUid(profile.uid)
     setError('')
     try {
-      await setUserAccessDisabled(profile.uid, disabled)
+      await setUserAccessStatus(profile.uid, status)
       setProfiles((currentProfiles) => currentProfiles.map((currentProfile) =>
         currentProfile.uid === profile.uid
-          ? { ...currentProfile, accessDisabled: disabled }
+          ? {
+              ...currentProfile,
+              accessApproved: status === 'approved' || status === 'suspended',
+              accessDisabled: status === 'suspended' || status === 'rejected',
+            }
           : currentProfile,
       ))
     } catch (updateError) {
@@ -99,9 +113,9 @@ export function AdminPanel({ user }: AdminPanelProps) {
       <div className="section-heading">
         <div>
           <div className="eyebrow section-eyebrow"><span /> ADMINISTRATION</div>
-          <h2>Accès utilisateurs</h2>
+          <h2>Validation des utilisateurs</h2>
           <p className="section-subtitle">
-            Consultez l’activité des comptes et suspendez ou rétablissez leur accès aux données de l’application.
+            Approuvez ou refusez les demandes, consultez l’activité et gérez les accès.
           </p>
         </div>
         <button
@@ -115,8 +129,8 @@ export function AdminPanel({ user }: AdminPanelProps) {
       </div>
 
       <p className="admin-scope-note">
-        La suspension bloque les données du compte dans l’application. Elle ne désactive pas le compte Google
-        et ne déconnecte pas les autres appareils.
+        Seuls les comptes approuvés peuvent consulter les matchs et utiliser l’application. La suspension ou le
+        refus ne supprime pas le compte Google.
       </p>
 
       {error && <p className="admin-error" role="alert">{error}</p>}
@@ -139,6 +153,7 @@ export function AdminPanel({ user }: AdminPanelProps) {
             <tbody>
               {profiles.map((profile) => {
                 const isCurrentAdministrator = profile.uid === user.uid
+                const status = getUserApprovalStatus(profile)
                 return (
                   <tr key={profile.uid}>
                     <td>
@@ -151,24 +166,56 @@ export function AdminPanel({ user }: AdminPanelProps) {
                         : 'Aucune activité enregistrée'}
                     </td>
                     <td>
-                      <span className={`admin-access-status${profile.accessDisabled ? ' disabled' : ''}`}>
-                        {profile.accessDisabled ? 'Suspendu' : 'Actif'}
+                      <span className={`admin-access-status ${status}`}>
+                        {isCurrentAdministrator
+                          ? 'Administrateur'
+                          : status === 'approved'
+                            ? 'Approuvé'
+                            : status === 'pending'
+                              ? 'En attente'
+                              : status === 'suspended' ? 'Suspendu' : 'Refusé'}
                       </span>
                     </td>
                     <td>
                       {isCurrentAdministrator ? (
                         <span className="admin-self-label">Administrateur principal</span>
                       ) : (
-                        <button
-                          className="admin-access-button"
-                          type="button"
-                          onClick={() => void toggleAccess(profile)}
-                          disabled={workingUid !== null}
-                        >
-                          {workingUid === profile.uid
-                            ? 'Mise à jour…'
-                            : profile.accessDisabled ? 'Rétablir' : 'Suspendre'}
-                        </button>
+                        <div className="admin-access-actions">
+                          {status === 'pending' ? (
+                            <>
+                              <button
+                                className="admin-access-button"
+                                type="button"
+                                onClick={() => void updateAccess(profile, 'approved')}
+                                disabled={workingUid !== null}
+                              >
+                                {workingUid === profile.uid ? 'Mise à jour…' : 'Approuver'}
+                              </button>
+                              <button
+                                className="admin-access-button secondary"
+                                type="button"
+                                onClick={() => void updateAccess(profile, 'rejected')}
+                                disabled={workingUid !== null}
+                              >
+                                Refuser
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              className="admin-access-button"
+                              type="button"
+                              onClick={() => void updateAccess(
+                                profile,
+                                status === 'approved' ? 'suspended' : 'approved',
+                              )}
+                              disabled={workingUid !== null}
+                            >
+                              {workingUid === profile.uid
+                                ? 'Mise à jour…'
+                                : status === 'approved' ? 'Suspendre' : 'Approuver'}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>

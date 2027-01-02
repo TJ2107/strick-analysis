@@ -155,20 +155,26 @@ connexions suivantes utilisent les données du compte.
 4. Publier `frontend/firestore.rules` dans l'onglet **Rules** de Firestore. Les
    utilisateurs ne peuvent lire et modifier que leur propre profil et leurs
    coupons Stacks. L'administrateur principal `cyber.kan587@gmail.com` (adresse
-   vérifiée) peut consulter la liste des profils et suspendre/rétablir l'accès
-   aux données utilisateur dans l'application.
-5. Redémarrer Vite ou reconstruire et redéployer le frontend pour appliquer la
-   configuration.
+   vérifiée) peut consulter les profils et approuver, refuser, suspendre ou
+   rétablir un accès.
+5. Vérifier que `FIREBASE_PROJECT_ID` dans `wrangler.jsonc` correspond à
+   `VITE_FIREBASE_PROJECT_ID`, puis redéployer le Worker et le frontend.
 
 Le panneau **Administration** n'est affiché qu'à l'administrateur principal.
 La dernière activité correspond à la dernière ouverture/activité authentifiée
 de l'application enregistrée dans Firestore, et non à un historique détaillé
-des sessions. Une suspension bloque l'accès du compte à son profil et à ses
-Stacks via les règles Firestore; elle ne désactive pas le compte Google et ne
-révoque pas les jetons Firebase ni les sessions sur les autres appareils.
-L'application déconnecte le navigateur actif lorsqu'il reçoit la suspension.
-Pour activer le panneau, publiez les règles Firestore mises à jour avant de
-redéployer le frontend.
+des sessions. Tout utilisateur doit se connecter avec Google. Un nouveau compte
+est enregistré avec le statut **en attente**; il ne voit ni les matchs ni les
+autres écrans avant validation. Les anciens profils sans statut d'approbation
+sont également considérés en attente. L'approbation est conservée pour le
+compte jusqu'à son refus ou sa suspension par l'administrateur.
+
+Le Worker vérifie chaque jeton Firebase et l'approbation Firestore avant de
+servir une route `/api/*`; les réponses API ne sont pas mises en cache. Une
+suspension bloque également les lectures/écritures Stacks via les règles
+Firestore. Elle ne désactive pas le compte Google et ne révoque pas les jetons
+Firebase ni les sessions sur les autres appareils. Pour activer ce contrôle,
+publiez les règles Firestore puis redéployez le Worker et le frontend.
 
 `GET /api/health` vérifie le Worker et son cache, et renvoie la fraîcheur des
 données, la couverture du dernier relevé ESPN et les métadonnées du modèle actif.

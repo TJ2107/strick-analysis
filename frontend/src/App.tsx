@@ -22,8 +22,9 @@ import { SocialShareActions } from './SocialShareActions'
 import { StacksPanel } from './StacksPanel'
 import { AuthControl } from './AuthControl'
 import { AdminPanel } from './AdminPanel'
-import { isPrincipalAdministrator } from './admin-access'
+import { isPrincipalAdministrator, type AppAccessStatus } from './admin-access'
 import { FAQSection } from './FAQSection'
+import { getCurrentUserIdToken } from './firebase'
 import './App.css'
 
 interface Match {
@@ -368,6 +369,13 @@ interface TrainingDataCollection {
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
 const DISMISSED_TRAINING_STATUS_KEY = 'strick-analysis-dismissed-training-status'
 
+async function authenticatedApiFetch(input: RequestInfo | URL, init: RequestInit = {}) {
+  const token = await getCurrentUserIdToken()
+  const headers = new Headers(init.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  return fetch(input, { ...init, headers, cache: 'no-store' })
+}
+
 function isGoalValidationMetrics(value: unknown): value is GoalValidationMetrics {
   if (typeof value !== 'object' || value === null) return false
   const metrics = value as Partial<GoalValidationMetrics>
@@ -570,7 +578,7 @@ async function fetchModelTrainingStatus(): Promise<ModelTrainingStatus> {
 }
 
 async function fetchApiHealth(): Promise<ApiHealthResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/health`, { cache: 'no-store' })
+  const response = await authenticatedApiFetch(`${API_BASE_URL}/api/health`)
   if (!response.ok) {
     throw new Error('Impossible de vérifier l’état de l’API.')
   }
@@ -626,7 +634,7 @@ async function fetchMatches(refresh = false, matchDate?: string): Promise<MatchR
     : ''
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}${endpoint}${query}`, {
+    response = await authenticatedApiFetch(`${API_BASE_URL}${endpoint}${query}`, {
       method: refresh ? 'POST' : 'GET',
     })
   } catch (requestError) {
@@ -649,7 +657,7 @@ async function fetchMatches(refresh = false, matchDate?: string): Promise<MatchR
 async function fetchMatchHistory(): Promise<MatchHistoryResponse> {
   let response: Response
   try {
-    response = await fetch(`${API_BASE_URL}/api/matches/history`)
+    response = await authenticatedApiFetch(`${API_BASE_URL}/api/matches/history`)
   } catch (requestError) {
     if (requestError instanceof TypeError) throw apiConnectionError()
     throw requestError
@@ -741,9 +749,8 @@ function isMatchPlayerStatsResponse(value: unknown): value is MatchPlayerStatsRe
 async function fetchMatchPlayerStats(matchId: string): Promise<MatchPlayerStatsResponse> {
   let response: Response
   try {
-    response = await fetch(
+    response = await authenticatedApiFetch(
       `${API_BASE_URL}/api/matches/${encodeURIComponent(matchId)}/stats`,
-      { cache: 'no-store' },
     )
   } catch (requestError) {
     if (requestError instanceof TypeError) throw apiConnectionError()
@@ -938,6 +945,7 @@ function downloadShareFiles(files: File[]) {
 
 function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [accessStatus, setAccessStatus] = useState<AppAccessStatus>('checking')
   const [matches, setMatches] = useState<Match[]>([])
   const [sourceCoverage, setSourceCoverage] = useState<SourceCoverage | null>(null)
   const [apiHealth, setApiHealth] = useState<ApiHealthResponse | null>(null)
@@ -980,8 +988,24 @@ function App() {
   const [notificationPermission, setNotificationPermission] = useState<
     NotificationPermission | 'unsupported'
   >(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
-  const handleUserChange = useCallback((nextUser: User | null) => {
+  const handleAuthStateChange = useCallback((
+    nextUser: User | null,
+    nextAccessStatus: AppAccessStatus,
+  ) => {
     setUser(nextUser)
+    setAccessStatus(nextAccessStatus)
+    if (nextAccessStatus === 'approved') {
+      setLoading(true)
+      setHistoryLoading(true)
+      return
+    }
+    setMatches([])
+    setSourceCoverage(null)
+    setApiHealth(null)
+    setHistoryMatches([])
+    setHistoryMetrics(null)
+    setResultSync(null)
+    setLastUpdated(null)
   }, [])
 
   useEffect(() => {
@@ -1293,6 +1317,7 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (accessStatus !== 'approved') return
     let active = true
     let requestPending = false
     let previousCompletedAt: string | null = null
@@ -1348,7 +1373,7 @@ function App() {
       active = false
       window.clearInterval(interval)
     }
-  }, [])
+  }, [accessStatus, user?.uid])
 
   useEffect(() => {
     if (typeof Notification !== 'undefined') {
@@ -1359,6 +1384,7 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (accessStatus !== 'approved') return
     let active = true
     void fetchMatchHistory()
       .then((result) => {
@@ -1405,9 +1431,10 @@ function App() {
     return () => {
       active = false
     }
-  }, [])
+  }, [accessStatus, user?.uid])
 
   useEffect(() => {
+    if (accessStatus !== 'approved') return
     let active = true
     let requestPending = false
 
@@ -1440,7 +1467,7 @@ function App() {
       active = false
       window.clearInterval(interval)
     }
-  }, [])
+  }, [accessStatus, user?.uid])
 
   useEffect(() => {
     const updateTodayKey = () => {
@@ -1545,6 +1572,41 @@ function App() {
       ? 'degraded'
       : ''
 
+  if (accessStatus !== 'approved') {
+    const gateMessage = accessStatus === 'checking'
+      ? 'Vérification de votre accès…'
+      : accessStatus === 'signed-out'
+        ? 'Connectez-vous avec votre compte Google pour continuer.'
+        : accessStatus === 'pending'
+          ? 'Votre demande est en attente de validation par l’administrateur. Aucun match ni contenu de l’application n’est accessible avant approbation.'
+          : accessStatus === 'rejected'
+            ? 'Votre demande d’accès a été refusée. Contactez l’administrateur si vous pensez qu’il s’agit d’une erreur.'
+            : accessStatus === 'suspended'
+              ? 'Votre accès a été suspendu par l’administrateur.'
+              : 'L’accès ne peut pas être vérifié pour le moment. Aucun contenu ne sera chargé tant que la vérification n’aura pas abouti.'
+    return (
+      <main className="access-gate">
+        <section className="access-gate-card" aria-live="polite">
+          <img src="/icons/logo-lockup.png" alt="Strick Analysis" />
+          <div className="eyebrow">ACCÈS SÉCURISÉ</div>
+          <h1>
+            {accessStatus === 'pending'
+              ? 'Validation en attente'
+              : accessStatus === 'rejected'
+                ? 'Demande refusée'
+                : accessStatus === 'suspended'
+                  ? 'Accès suspendu'
+                  : accessStatus === 'checking'
+                    ? 'Vérification en cours'
+                    : 'Connexion requise'}
+          </h1>
+          <p>{gateMessage}</p>
+          <AuthControl onAuthStateChange={handleAuthStateChange} />
+        </section>
+      </main>
+    )
+  }
+
   return (
     <div className="app-shell">
       {showSplash && (
@@ -1613,7 +1675,7 @@ function App() {
             <strong>Vue d’ensemble</strong>
           </div>
           <div className="topbar-actions">
-            <AuthControl onUserChange={handleUserChange} />
+            <AuthControl onAuthStateChange={handleAuthStateChange} />
             <span
               className={`connection ${connectionClass}`}
               title={apiHealthError || connectionLabel}

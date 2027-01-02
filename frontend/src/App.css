@@ -2,6 +2,67 @@
   min-height: 100vh;
 }
 
+.access-gate {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(35, 91, 77, 0.16), transparent 48%),
+    var(--bg);
+}
+
+.access-gate-card {
+  display: grid;
+  width: min(100%, 470px);
+  justify-items: center;
+  gap: 16px;
+  padding: clamp(24px, 6vw, 42px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(9, 15, 16, 0.82);
+  text-align: center;
+}
+
+.access-gate-card > img {
+  width: min(100%, 230px);
+  height: auto;
+  margin-bottom: 8px;
+  mix-blend-mode: screen;
+}
+
+.access-gate-card .eyebrow {
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+}
+
+.access-gate-card h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.4rem, 5vw, 1.9rem);
+}
+
+.access-gate-card p {
+  margin: 0;
+  color: #9aa8a4;
+  font-size: 0.87rem;
+  line-height: 1.65;
+}
+
+.access-gate-card .auth-control {
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.access-gate-card .auth-error {
+  position: static;
+  width: 100%;
+  text-align: left;
+}
+
 .app-shell {
   min-height: 100vh;
   min-height: 100dvh;
