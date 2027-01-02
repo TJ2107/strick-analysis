@@ -151,16 +151,19 @@ connexions suivantes utilisent les données du compte.
    `frontend/.env.local` en copiant `frontend/.env.example`. Ces valeurs Firebase
    côté navigateur ne sont pas des secrets; ne placez jamais de clé privée de
    compte de service dans le frontend.
-3. Ajouter le domaine de l'application locale et celui de production dans
-   **Authentication > Settings > Authorized domains**.
+3. Ajouter `localhost`, `127.0.0.1` pour les essais locaux et
+   `strick-analysis.sthic.workers.dev` dans **Authentication > Settings >
+   Authorized domains**. Les ports locaux ne sont pas à inclure.
 4. Sélectionner cette base nommée dans **Firestore > Rules** et y publier
    `frontend/firestore.rules`. Les utilisateurs ne peuvent lire et modifier que
    leur propre profil et leurs coupons Stacks. L'administrateur principal
    `cyber.kan587@gmail.com` (adresse vérifiée) peut consulter les profils et
    approuver, refuser, suspendre ou rétablir un accès.
-5. Vérifier que `FIREBASE_PROJECT_ID` et `FIREBASE_DATABASE_ID` dans
-   `wrangler.jsonc` correspondent à `VITE_FIREBASE_PROJECT_ID` et
-   `VITE_FIREBASE_DATABASE_ID`, puis redéployer le Worker et le frontend.
+5. Vérifier que `FIREBASE_PROJECT_ID` dans `wrangler.jsonc` correspond à
+   `VITE_FIREBASE_PROJECT_ID`. L'identifiant de la base utilisée par le frontend
+   est défini par défaut dans le code; si `VITE_FIREBASE_DATABASE_ID` est
+   renseigné, il doit correspondre à `FIREBASE_DATABASE_ID` dans
+   `wrangler.jsonc`. Redéployer ensuite le Worker et le frontend.
 
 Le panneau **Administration** n'est affiché qu'à l'administrateur principal.
 La dernière activité correspond à la dernière ouverture/activité authentifiée
